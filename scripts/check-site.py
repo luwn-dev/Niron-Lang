@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "site").resolve()
-BASE = "https://luwnfm.github.io/Niron/"
+BASE = "https://luwn-dev.github.io/Niron-Lang/"
 
 class Page(HTMLParser):
     def __init__(self):
@@ -66,13 +66,13 @@ for name, lang, url in (("index.html", "en", BASE), ("ru/index.html", "ru", BASE
     assert p.description and p.viewport and p.h1 == 1, name
     metadata = json.loads(p.json)
     assert metadata["url"] == url and "version" not in metadata, name
-    assert metadata["license"] == "https://github.com/LuwnFM/Niron/blob/main/LICENSING.md", name
+    assert metadata["license"] == "https://github.com/luwn-dev/Niron-Lang/blob/main/LICENSING.md", name
     source = (ROOT / name).read_text(encoding="utf-8")
     assert "MIT OR Apache-2.0 OR GPL-3.0-only" in source, name
-    assert "https://github.com/LuwnFM/Niron/blob/main/LICENSE" in p.refs, name
-    assert "https://github.com/LuwnFM/Niron/releases/latest" in p.refs, name
-    assert "https://github.com/LuwnFM/Niron/releases/latest/download/Niron-Windows-x64.zip" in p.refs, name
-    assert {"main", "start", "language", "architecture", "roadmap", "licensing"} <= p.ids
+    assert "https://github.com/luwn-dev/Niron-Lang/blob/main/LICENSE" in p.refs, name
+    assert "https://github.com/luwn-dev/Niron-Lang/releases/latest" in p.refs, name
+    assert "https://github.com/luwn-dev/Niron-Lang/releases/latest/download/Niron-Windows-x64.zip" in p.refs, name
+    assert {"main", "start", "language", "architecture", "roadmap", "licensing", "ecosystem"} <= p.ids
 
 for path, p in pages.items():
     for ref in p.refs:
@@ -82,8 +82,8 @@ for path, p in pages.items():
         rel = unquote(u.path)
         if not rel:
             target = path
-        elif rel.startswith("/Niron/"):
-            target = ROOT / rel.removeprefix("/Niron/")
+        elif rel.startswith("/Niron-Lang/"):
+            target = ROOT / rel.removeprefix("/Niron-Lang/")
         else:
             assert not rel.startswith("/"), ref
             target = path.parent / rel
