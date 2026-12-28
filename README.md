@@ -15,9 +15,9 @@
 <p align="center"><a href="#windows-x64-installation">Get started</a> · <a href="#language">Language</a> · <a href="#roadmap">Roadmap</a></p>
 <p align="center"><a href="https://luwn-dev.github.io/Niron-Lang/">Website</a> · <a href="docs/language-core-plan.en.md">Specification</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/luwn-dev/Niron-Lang/issues">Issues</a></p>
 
-**Release notes** [v0.2.3](docs/releases/0.2.3.md)
+**Release notes** [v0.2.4](docs/releases/0.2.4.md)
 
-**Development branch** · [Enums, exhaustive match and command shortcuts](docs/choices.en.md) · [Try the example](examples/choices.nrn) with `niron r examples/choices.nrn` after building from source.
+**New in 0.2.4** · [Enums, exhaustive match and command shortcuts](docs/choices.en.md) · [Try the example](examples/choices.nrn) with `niron r examples/choices.nrn` with Niron 0.2.4.
 
 > [!NOTE]
 > Niron is an early prototype, not a stable language specification. See [the latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) for the current downloadable version. Planned features are distinguished from implemented behavior.
@@ -340,9 +340,9 @@ Niron has its own line-oriented lexer, indentation parser, AST, type/resource ch
 
 [Implementation comparison with Rust 1.93.0, abbreviation contract, tool status and roadmap](docs/implementation-identity.en.md) · [Русский](docs/implementation-identity.ru.md).
 
-### Development ABI inventory
+### ABI inventory
 
-`niron abi interface.nrn --target windows-x64` emits the checked scalar C ABI imports as versioned JSON, without linking or requiring main. `niron run main.nrn --library fixture.o` accepts explicit link inputs. See [ABI contract](docs/abi.en.md). The same command reports experimental `struct` declarations with field offsets, size and alignment. [Record layout preview](docs/record-layout.en.md). Record construction, field reading, whole-value copies, nested fields and internal function arguments/results are implemented in this development checkpoint. Integer, Boolean, Float64 and immutable reference-counted Text are supported as leaves. Mutable local fields are assignable; module-qualified public types and constructors are supported; unique Buffer/IntList fields support whole-record moves, disjoint field borrowing and direct collection operations; methods, partial moves and aggregate FFI remain planned. These are development-branch additions; release notes identify published versions.
+`niron abi interface.nrn --target windows-x64` emits the checked scalar C ABI imports as versioned JSON, without linking or requiring main. `niron run main.nrn --library fixture.o` accepts explicit link inputs. See [ABI contract](docs/abi.en.md). The same command reports experimental `struct` declarations with field offsets, size and alignment. [Record layout preview](docs/record-layout.en.md). Record construction, field reading, whole-value copies, nested fields and internal function arguments/results are implemented in this development checkpoint. Integer, Boolean, Float64 and immutable reference-counted Text are supported as leaves. Mutable local fields are assignable; module-qualified public types and constructors are supported; unique Buffer/IntList fields support whole-record moves, disjoint field borrowing and direct collection operations; methods, partial moves and aggregate FFI remain planned.
 
 ### Core-first priorities
 

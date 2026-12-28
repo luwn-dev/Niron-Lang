@@ -1,4 +1,4 @@
-# Перечисления и match в разрабатываемой версии
+# Перечисления и match в Niron 0.2.4
 
 [English](choices.en.md) · [Готовый пример](../examples/choices.nrn)
 

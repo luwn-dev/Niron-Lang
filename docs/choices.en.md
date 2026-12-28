@@ -1,4 +1,4 @@
-# Enums and match in the development compiler
+# Enums and match in Niron 0.2.4
 
 [Русский](choices.ru.md) · [Runnable example](../examples/choices.nrn)
 
