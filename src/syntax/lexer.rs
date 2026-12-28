@@ -23,6 +23,7 @@ pub(super) enum Kind {
 pub(super) struct Token {
     pub(super) kind: Kind,
     pub(super) span: Span,
+    pub(super) prefix: Cell<bool>,
     pub(super) alias: Cell<Option<Alias>>,
 }
 
@@ -99,6 +100,7 @@ fn lex_line(file: usize, number: usize, source: &str) -> Result<Option<Line>, Di
                     tokens.push(Token {
                         kind: Kind::Float(value.to_bits()),
                         span: at(file, number, start, cursor),
+                        prefix: Cell::new(false),
                         alias: Cell::new(None),
                     });
                     continue;
@@ -186,6 +188,7 @@ fn lex_line(file: usize, number: usize, source: &str) -> Result<Option<Line>, Di
         tokens.push(Token {
             kind,
             span: at(file, number, start, cursor),
+            prefix: Cell::new(false),
             alias: Cell::new(None),
         });
     }

@@ -1,3 +1,5 @@
+mod choices;
+
 use std::collections::HashMap;
 
 use crate::diagnostic::{Diagnostic, Span};
@@ -468,6 +470,13 @@ impl<'a> Checker<'a> {
 
     fn record_field(&self, id: usize, name: &str, span: Span) -> Result<usize, Diagnostic> {
         let record = &self.symbols.records[id];
+        if record.is_enum {
+            return Err(Diagnostic::new(
+                "E122",
+                span,
+                "use match to read an enum payload",
+            ));
+        }
         record
             .fields
             .iter()
@@ -583,6 +592,7 @@ impl<'a> Checker<'a> {
                 }
                 Statement::Call(checked)
             }
+            Parsed::Match { value, arms } => return self.match_statement(value, arms),
             Parsed::If { condition, yes, no } => {
                 let condition = self.expect(condition, Type::Boolean)?;
                 let incoming = self.moved.clone();
@@ -780,24 +790,47 @@ impl<'a> Checker<'a> {
                         kind: Expr::RecordField(local.id, offset),
                     });
                 }
-                if fields.len() != 1 {
-                    return Err(unknown(
-                        source.span,
-                        &format!("{namespace}.{}", fields.join(".")),
-                    ));
+                let names = self.symbols.record_names;
+                if let [name] = fields.as_slice() {
+                    if namespace == "FileStatus"
+                        && let Some((_, status)) =
+                            FileStatus::VARIANTS.into_iter().find(|(n, _)| n == name)
+                    {
+                        return Ok(Expression {
+                            ty: Type::FileStatus,
+                            kind: Expr::FileStatus(status),
+                        });
+                    }
+                    if let Some(id) = names.local(self.file, namespace)
+                        && self.symbols.records[id].is_enum
+                    {
+                        return self.variant(id, name, &[], source.span);
+                    }
                 }
-                let name = &fields[0];
-                let status = match (namespace.as_str(), name.as_str()) {
-                    ("FileStatus", "ok") => FileStatus::Ok,
-                    ("FileStatus", "not_found") => FileStatus::NotFound,
-                    ("FileStatus", "permission_denied") => FileStatus::PermissionDenied,
-                    ("FileStatus", "invalid_path") => FileStatus::InvalidPath,
-                    ("FileStatus", "io_error") => FileStatus::IoError,
-                    _ => return Err(unknown(source.span, &format!("{namespace}.{name}"))),
-                };
-                (Type::FileStatus, Expr::FileStatus(status))
+                if let [ty, name] = fields.as_slice()
+                    && let Some(id) = names.member(self.file, namespace, ty, source.span)?
+                {
+                    return self.variant(id, name, &[], source.span);
+                }
+                return Err(unknown(
+                    source.span,
+                    &format!("{namespace}.{}", fields.join(".")),
+                ));
+            }
+            Parsed::VariantCall(alias, ty, name, values) => {
+                let id = self
+                    .symbols
+                    .record_names
+                    .member(self.file, alias, ty, source.span)?
+                    .ok_or_else(|| unknown(source.span, &format!("{alias}.{ty}")))?;
+                return self.variant(id, name, values, source.span);
             }
             Parsed::QualifiedCall(alias, name, values) => {
+                if let Some(id) = self.symbols.record_names.local(self.file, alias)
+                    && self.symbols.records[id].is_enum
+                {
+                    return self.variant(id, name, values, source.span);
+                }
                 if let Some(id) =
                     self.symbols
                         .record_names
@@ -861,10 +894,7 @@ impl<'a> Checker<'a> {
         Ok(Expression { ty, kind })
     }
 
-    fn place(
-        &self,
-        source: &syntax::Expression,
-    ) -> Result<Option<(Local, Place)>, Diagnostic> {
+    fn place(&self, source: &syntax::Expression) -> Result<Option<(Local, Place)>, Diagnostic> {
         let (name, fields) = match &source.kind {
             syntax::Expr::Name(name) => (name, None),
             syntax::Expr::Borrow(name, fields) if fields.is_empty() => (name, None),
@@ -926,10 +956,12 @@ impl<'a> Checker<'a> {
         };
         let size = |ty| match ty {
             Type::Record(id) => self.symbols.records[id].size,
-            _ => Storage::of(ty)
-                .expect("places have storage")
-                .size_and_alignment()
-                .0,
+            _ => {
+                Storage::of(ty)
+                    .expect("places have storage")
+                    .size_and_alignment()
+                    .0
+            }
         };
         a < b + size(right.ty) && b < a + size(left.ty)
     }
@@ -1200,11 +1232,38 @@ impl<'a> Checker<'a> {
         if let Some(id) = self.symbols.record_names.local(self.file, name) {
             return self.construct_record(id, values, span);
         }
-        let id = self
-            .symbols
-            .resolve(self.file, name)
-            .ok_or_else(|| unknown(span, name))?;
-        self.call_function(id, name, values, span)
+        if let Some(id) = self.symbols.resolve(self.file, name) {
+            return self.call_function(id, name, values, span);
+        }
+        // Convenience calls come after user declarations to preserve existing programs.
+        if matches!(name, "push" | "pop") {
+            Self::arity(name, values, if name == "push" { 2 } else { 1 }, span)?;
+            return match self.place(&values[0])?.map(|(_, place)| place.ty) {
+                Some(Type::Buffer) => self.buffer_call(
+                    if name == "push" {
+                        "buffer_push"
+                    } else {
+                        "buffer_pop"
+                    },
+                    values,
+                    span,
+                ),
+                Some(Type::IntList) => self.list_call(
+                    if name == "push" {
+                        "list_push"
+                    } else {
+                        "list_pop"
+                    },
+                    values,
+                    span,
+                ),
+                _ => Err(buffer_error(
+                    values[0].span,
+                    "expected a Buffer or IntList owner or field",
+                )),
+            };
+        }
+        Err(unknown(span, name))
     }
 
     fn construct_record(
@@ -1214,6 +1273,13 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Result<Expression, Diagnostic> {
         let record = &self.symbols.records[id];
+        if record.is_enum {
+            return Err(Diagnostic::new(
+                "E122",
+                span,
+                format!("construct a variant of '{}'", record.name),
+            ));
+        }
         Self::arity(&record.name, values, record.fields.len(), span)?;
         let fields = values
             .iter()

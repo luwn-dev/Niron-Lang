@@ -1983,3 +1983,266 @@ fn explicit_field_borrows_cannot_escape() {
     assert_eq!(output.status.code(), Some(1), "{json}");
     assert_eq!(json["diagnostics"][0]["code"], "E119");
 }
+
+#[test]
+fn choice_example_and_short_commands() {
+    let source = Path::new("examples/choices.nrn");
+    for action in ["check", "c", "run", "r", "fmt", "format"] {
+        let out = compiler().arg(action).arg(source).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        match action {
+            "run" | "r" => assert_eq!(out.stdout, b"invalid index\n2\n"),
+            "format" | "fmt" => assert_eq!(out.stdout, std::fs::read(source).unwrap()),
+            _ => {}
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("choices.exe");
+    for opt in ["speed", "size"] {
+        let build = compiler()
+            .arg("b")
+            .arg(source)
+            .args(["--opt", opt, "-o"])
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+        assert_eq!(
+            Command::new(&exe).output().unwrap().stdout,
+            b"invalid index\n2\n"
+        );
+    }
+    let tests = compiler()
+        .args(["t", "examples/core-tests.nrn"])
+        .output()
+        .unwrap();
+    assert!(tests.status.success(), "{tests:?}");
+}
+
+#[test]
+fn nested_enum_values_are_owned_and_matched_once() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("values.nrn"),
+        r#"pub struct Message
+    text Text
+
+pub enum Reply
+    Data(Message)
+    Failed(Text)
+    Empty
+"#,
+    )
+    .unwrap();
+    let source = dir.path().join("main.nrn");
+    std::fs::write(
+        &source,
+        r#"import "values.nrn" as api
+
+enum Event
+    Received(api.Reply)
+    Closed
+
+fn next(items borrow IntList) returns Event
+    push(items, 1)
+    return Event.Received(api.Reply.Data(api.Message("a" + "b")))
+
+fn describe(event Event) returns Text
+    match event
+        Closed
+            return "closed"
+        Received(reply)
+            match reply
+                Failed(error)
+                    return error
+                Empty
+                    return "empty"
+                Data(msg)
+                    return msg.text
+
+fn main
+    var items = int_list()
+    var event = Event.Received(api.Reply.Empty)
+    let original = event
+    match next(items)
+        Received(reply)
+            event = Event.Received(reply)
+        Closed
+            return
+    print(len(items))
+    print(describe(event))
+    print(describe(original))
+    event = Event.Received(api.Reply.Failed("bad" + "!"))
+    print(describe(event))
+    print(describe(Event.Closed))
+"#,
+    )
+    .unwrap();
+    let out = run(&source);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"1\nab\nempty\nbad!\nclosed\n");
+}
+
+#[test]
+fn match_checks_status_and_all_control_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("status.nrn");
+    std::fs::write(
+        &source,
+        r#"fn status(s FileStatus) returns Int
+    match s
+        io_error
+            bark 4
+        ok
+            bark 0
+        permission_denied
+            bark 2
+        not_found
+            bark 1
+        invalid_path
+            bark 3
+
+fn main
+    print(status(FileStatus.ok))
+    print(status(FileStatus.not_found))
+    print(status(FileStatus.permission_denied))
+    print(status(FileStatus.invalid_path))
+    print(status(FileStatus.io_error))
+"#,
+    )
+    .unwrap();
+    let out = run(&source);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"0\n1\n2\n3\n4\n");
+}
+
+#[test]
+fn invalid_choices_and_moves_have_source_diagnostics() {
+    for (body, code, line) in [
+        (
+            "match Opt.None\n        None\n            return",
+            "E122",
+            5,
+        ),
+        (
+            "match Opt.None\n        None\n            return\n        None\n            return",
+            "E122",
+            8,
+        ),
+        (
+            "match Opt.None\n        Unknown\n            return",
+            "E122",
+            6,
+        ),
+        (
+            "match Opt.None\n        None(v)\n            return\n        Some(x)\n            return",
+            "E122",
+            6,
+        ),
+        (
+            "match Opt.None\n        Some\n            return\n        None\n            return",
+            "E122",
+            6,
+        ),
+        ("let n = Opt.Some(true)", "E103", 5),
+        ("let n = Opt.Some", "E104", 5),
+        ("let n = Opt.None(1)", "E104", 5),
+        ("let n = Opt(1)", "E122", 5),
+        ("let n = Opt.None\n    print(n.Some)", "E122", 6),
+        ("var n = Opt.None\n    n.Some = 0", "E122", 6),
+        ("match 1\n        Some(x)\n            print(x)", "E122", 5),
+        (
+            "var b = buffer()\n    match Opt.None\n        Some(x)\n            var copy = move b\n        None\n            print(1)\n    print(len(b))",
+            "E116",
+            11,
+        ),
+        ("bark 1", "E106", 5),
+    ] {
+        let source = format!("enum Opt\n    None\n    Some(Int)\nfn main\n    {body}\n");
+        let (output, json) = check(&source);
+        assert_eq!(output.status.code(), Some(1), "{source}: {json}");
+        let d = &json["diagnostics"][0];
+        assert_eq!(d["code"], code, "{source}: {json}");
+        assert_eq!(d["span"]["line"], line, "{source}: {json}");
+    }
+    for declaration in [
+        "enum Bad\n    Data(Buffer)",
+        "struct Box\n    list IntList\nenum Bad\n    Value(Box)",
+    ] {
+        let (_, json) = check(&format!("{declaration}\nfn main\n    return\n"));
+        assert_eq!(json["diagnostics"][0]["code"], "E122", "{json}");
+    }
+}
+
+#[test]
+fn contextual_calls_do_not_rewrite_user_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("names.nrn");
+    let input = r#"fn bark(n Int)
+    print(n)
+    bark
+
+fn push(n Int) returns Int
+    bark n - 1
+
+fn match(n Int) returns Int
+    return n
+
+fn main
+    bark(match(push(43)))
+    var bark = 0
+    bark = bark - -1
+    print(bark)
+"#;
+    std::fs::write(&source, input).unwrap();
+    for style in ["preserve", "short", "full"] {
+        let fmt = compiler()
+            .args(["fmt", "--style", style])
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(fmt.status.success(), "{fmt:?}");
+        let formatted = String::from_utf8(fmt.stdout).unwrap();
+        assert!(formatted.contains("bark(match(push(43)))"));
+        assert!(formatted.contains("bark = bark - -1"));
+        assert_eq!(formatted.contains("bark n - 1"), style != "full");
+        std::fs::write(&source, formatted).unwrap();
+        assert!(
+            compiler()
+                .args(["fmt", "--check", "--style", style])
+                .arg(&source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let out = run(&source);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"42\n1\n");
+    }
+}
+
+#[test]
+fn push_pop_resolve_fields_and_respect_ownership() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("push.nrn");
+    std::fs::write(
+        &source,
+        r#"struct Data
+    bytes Buffer
+    numbers IntList
+
+fn main
+    var data = Data(buffer(), int_list())
+    push(data.bytes, 255)
+    push(data.numbers, -1)
+    print(pop(data.bytes))
+    print(pop(data.numbers))
+"#,
+    )
+    .unwrap();
+    let out = run(&source);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"255\n-1\n");
+    let (_, json) = check("fn main\n    var a = buffer()\n    var b = move a\n    push(a, 2)\n");
+    assert_eq!(json["diagnostics"][0]["code"], "E116", "{json}");
+}

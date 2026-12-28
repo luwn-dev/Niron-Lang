@@ -15,8 +15,8 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 use target_lexicon::Triple;
 
 use crate::hir::{
-    Block, Expr, Expression, FileOperation, FunctionBody, LengthKind, ListOperation, Place, Program,
-    Statement,
+    Block, Expr, Expression, FileOperation, FunctionBody, LengthKind, ListOperation, Place,
+    Program, Statement,
 };
 use crate::layout::{RecordLayout, Storage};
 use crate::syntax::{Operator, Type};
@@ -395,6 +395,41 @@ impl Generator<'_, '_> {
                         self.drop_temporary(call.ty, value);
                     }
                 }
+                Statement::Match { local, value, arms } => {
+                    let saved = self.value(value)?;
+                    let depth = self.active_owners.len();
+                    let tag = if value.ty == Type::FileStatus {
+                        saved
+                    } else {
+                        self.bind_owner(*local, value.ty, saved);
+                        self.active_owners.push((*local, value.ty));
+                        self.builder.ins().load(I64, MemFlags::new(), saved, 0)
+                    };
+                    let join = arms
+                        .iter()
+                        .any(|a| !a.returns)
+                        .then(|| self.builder.create_block());
+                    let targets: Vec<_> =
+                        arms.iter().map(|_| self.builder.create_block()).collect();
+                    // Exhaustiveness makes the final variant the default destination.
+                    let mut switch = cranelift_frontend::Switch::new();
+                    for (index, target) in targets.iter().enumerate().take(targets.len() - 1) {
+                        switch.set_entry(index as u128, *target);
+                    }
+                    switch.emit(&mut self.builder, tag, *targets.last().unwrap());
+                    for (arm, target) in arms.iter().zip(targets) {
+                        self.builder.switch_to_block(target);
+                        self.block(arm)?;
+                        if !arm.returns {
+                            self.builder.ins().jump(join.unwrap(), &[]);
+                        }
+                    }
+                    if let Some(join) = join {
+                        self.builder.switch_to_block(join);
+                        self.drop_owners(depth);
+                    }
+                    self.active_owners.truncate(depth);
+                }
                 Statement::If { condition, yes, no } => {
                     let condition = self.value(condition)?;
                     let yes_block = self.builder.create_block();
@@ -719,6 +754,27 @@ impl Generator<'_, '_> {
                     }
                     _ => value,
                 }
+            }
+            Expr::Variant(id, tag, payload) => {
+                let pointer = self.module.target_config().pointer_type();
+                let layout = &self.records[*id];
+                let address = record_slot(&mut self.builder, pointer, layout);
+                let discriminant = self.builder.ins().iconst(I64, *tag as i64);
+                self.builder
+                    .ins()
+                    .store(MemFlags::new(), discriminant, address, 0);
+                // Zero inactive slots, including nullable internal Text handles.
+                let zero = self.builder.ins().iconst(I64, 0);
+                for offset in (8..layout.size).step_by(8) {
+                    self.builder
+                        .ins()
+                        .store(MemFlags::new(), zero, address, offset as i32);
+                }
+                if let Some(expr) = payload {
+                    let value = self.value(expr)?;
+                    self.store_field(expr.ty, value, address, layout.fields[*tag].offset);
+                }
+                address
             }
             Expr::RecordNew(id, fields) => {
                 let pointer = self.module.target_config().pointer_type();

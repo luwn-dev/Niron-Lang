@@ -36,6 +36,8 @@ impl Storage {
 
 #[derive(Serialize)]
 pub struct RecordLayout {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_enum: bool,
     id: usize,
     module: usize,
     pub name: String,
@@ -93,8 +95,16 @@ fn record_layout(
     let mut leaves = Vec::new();
     let mut offset = 0;
     let mut alignment = 1;
+    // Internal tagged values reserve separate slots for each payload. This keeps
+    // the existing copy/drop plan valid even for nested reference-counted Text.
+    if record.is_enum {
+        leaves.push((Type::Integer, 0));
+        offset = 8;
+        alignment = 8;
+    }
     for (field, &kind) in record.fields.iter().zip(kinds) {
         let (size, field_alignment, ty) = match kind {
+            Type::Void => (0, 1, "unit".to_owned()),
             Type::Record(id) => {
                 let nested = layouts[id].as_ref().expect("dependencies are ready");
                 (nested.size, nested.alignment, nested.name.clone())
@@ -122,7 +132,7 @@ fn record_layout(
                     .iter()
                     .map(|&(ty, relative)| (ty, offset + relative)),
             );
-        } else {
+        } else if kind != Type::Void {
             if leaves.len() == MAX_RECORD_LEAVES {
                 return Err(overflow());
             }
@@ -147,7 +157,15 @@ fn record_layout(
     if size > MAX_RECORD_SIZE {
         return Err(overflow());
     }
+    if record.is_enum && leaves.iter().any(|(ty, _)| ty.unique()) {
+        return Err(Diagnostic::new(
+            "E122",
+            record.span,
+            "enum payloads must be copyable; unique collections require move-aware matching",
+        ));
+    }
     Ok(RecordLayout {
+        is_enum: record.is_enum,
         id,
         module,
         name: record.name.clone(),
@@ -284,11 +302,16 @@ pub fn check(catalog: &RecordNames<'_>) -> Result<Vec<RecordLayout>, Diagnostic>
                 return Err(Diagnostic::new(
                     "E100",
                     field.span,
-                    format!("field '{}' is already declared", field.name),
+                    format!(
+                        "{} '{}' is already declared",
+                        if record.is_enum { "variant" } else { "field" },
+                        field.name
+                    ),
                 )
                 .related(previous));
             }
             let kind = match &field.ty {
+                TypeRef::Builtin(ty @ (Type::Void | Type::FileStatus)) if record.is_enum => *ty,
                 TypeRef::Builtin(ty)
                     if matches!(
                         ty,

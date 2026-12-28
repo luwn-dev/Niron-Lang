@@ -27,7 +27,8 @@ const USAGE: &str = "Usage:
   niron launch <file.niron|file.nrn> (pause in an interactive console)
   niron <file.niron|file.nrn> (same as launch)
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
-  niron help [function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  Short commands: c (check), b (build), r (run), t (test), fmt (format)
+  niron help [aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
@@ -561,28 +562,64 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
     let command = command.as_deref().and_then(OsStr::to_str);
     let action = match command {
         Some("abi") => Action::Abi,
-        Some("check") => Action::Check,
-        Some("build") => Action::Build,
-        Some("run" | "launch") => Action::Run,
-        Some("format") => Action::Format,
-        Some("test") => Action::Test,
+        Some("check" | "c") => Action::Check,
+        Some("build" | "b") => Action::Build,
+        Some("run" | "r" | "launch") => Action::Run,
+        Some("format" | "fmt") => Action::Format,
+        Some("test" | "t") => Action::Test,
         Some("help" | "--help" | "-h") | None => {
             let topic = arguments.next();
             if arguments.next().is_some() {
                 return Err("expected at most one help topic".into());
             }
             match topic.as_deref().and_then(OsStr::to_str) {
+                Some("aliases") => {
+                    println!("CLI: check/c, build/b, run/r, test/t, format/fmt");
+                    println!(
+                        "Source: function/fn, variable/var, public/pub, Integer/Int, Boolean/Bool, print/prnt, length/len, to_integer/to_int"
+                    );
+                    println!(
+                        "Optional: bark value for return value, push and pop for Buffer and IntList. See help bark and help push."
+                    );
+                }
+                Some("push" | "pop") => {
+                    println!(
+                        "push(items, value) appends to a Buffer or IntList. pop(items) removes and returns the last item."
+                    );
+                    println!(
+                        "Local declarations take precedence. Explicit buffer_push, buffer_pop, list_push and list_pop remain available."
+                    );
+                }
+                Some("return" | "bark") => {
+                    println!(
+                        "return value (or bark value) exits the function. Omit the value for a void function."
+                    );
+                    println!(
+                        "Use return (expression) for parentheses. bark(...) is a normal function call."
+                    );
+                }
+                Some("enum" | "match") => {
+                    println!("enum Choice declares indented variants such as Some(Int) and None.");
+                    println!(
+                        "Construct Choice.Some(42) or Choice.None. Use match value with one arm per variant, e.g. Some(n) and None. Each arm has an indented body."
+                    );
+                }
+                Some("struct") => println!(
+                    "struct Point declares indented fields such as x Int. Use Point(42) and point.x."
+                ),
                 Some("function" | "fn") => {
                     println!("function (short form: fn) declares a function.")
                 }
                 Some("print" | "prnt") => println!(
-                    "print (alias: prnt) prints an Integer, Boolean, Text or FileStatus followed by a newline."
+                    "print (alias: prnt) prints an Integer, Float64, Boolean, Text or FileStatus followed by a newline."
                 ),
                 Some("variable" | "var") => {
                     println!("variable (short form: var) declares a mutable local binding.")
                 }
                 Some("public" | "pub") => {
-                    println!("public (short form: pub) exposes a function through a module alias.")
+                    println!(
+                        "public (short form: pub) exposes a function or type through a module alias."
+                    )
                 }
                 Some("Integer" | "Int") => {
                     println!("Integer (short form: Int) is a signed 64-bit integer.")

@@ -10,6 +10,7 @@ pub enum AliasStyle {
 
 #[derive(Clone, Copy)]
 pub(super) enum Alias {
+    Bark,
     Function,
     Variable,
     Public,
@@ -23,6 +24,7 @@ pub(super) enum Alias {
 impl Alias {
     pub(super) fn keyword(word: &str) -> Option<Self> {
         match word {
+            "bark" => Some(Self::Bark),
             "function" | "fn" => Some(Self::Function),
             "variable" | "var" => Some(Self::Variable),
             "public" | "pub" => Some(Self::Public),
@@ -49,6 +51,7 @@ impl Alias {
 
     pub(super) fn spelling(self, style: AliasStyle) -> Option<&'static str> {
         let (full, short) = match self {
+            Self::Bark => ("return", "bark"),
             Self::Function => ("function", "fn"),
             Self::Variable => ("variable", "var"),
             Self::Public => ("public", "pub"),

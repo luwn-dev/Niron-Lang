@@ -1,0 +1,21 @@
+enum Reading
+    Value(Int)
+    Missing
+    Error(Text)
+
+fn read(index Int) returns Reading
+    if index < 0
+        return Reading.Error("invalid " + "index")
+    if index == 0
+        return Reading.Missing
+    return Reading.Value(index * 2)
+
+fn main
+    for i from -1 to 2
+        match read(i)
+            Missing
+                continue
+            Value(number)
+                print(number)
+            Error(message)
+                print(message)

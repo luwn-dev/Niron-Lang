@@ -3,7 +3,7 @@ use crate::diagnostic::{Diagnostic, Span};
 use super::alias::Alias;
 use super::lexer::{Kind, Line, Token, at, lex};
 use super::{
-    Expr, Expression, Field, Function, Import, Operator, Parameter, Record, Statement, Type,
+    Arm, Expr, Expression, Field, Function, Import, Operator, Parameter, Record, Statement, Type,
     TypeRef, Unit,
 };
 
@@ -71,6 +71,14 @@ impl<'a> Tokens<'a> {
             return true;
         }
         false
+    }
+
+    // Keep existing calls, field accesses and assignments to contextual names valid.
+    fn statement_word(&mut self, word: &str) -> bool {
+        !matches!(
+            self.line.tokens.get(self.next + 1).map(|t| &t.kind),
+            Some(Kind::Open | Kind::Assign | Kind::Dot)
+        ) && self.word(word)
     }
 
     fn expected(&self, message: impl Into<String>) -> Diagnostic {
@@ -214,7 +222,16 @@ impl<'a> Tokens<'a> {
                     self.call(name, member)?
                 } else if let Some(member) = member {
                     let fields = self.field_path(member)?;
-                    Expr::QualifiedValue(name, fields)
+                    if fields.len() == 2 && self.accept(&Kind::Open) {
+                        Expr::VariantCall(
+                            name,
+                            fields[0].clone(),
+                            fields[1].clone(),
+                            self.arguments()?,
+                        )
+                    } else {
+                        Expr::QualifiedValue(name, fields)
+                    }
                 } else {
                     Expr::Name(name)
                 }
@@ -225,6 +242,7 @@ impl<'a> Tokens<'a> {
                 inner.kind
             }
             Kind::Op(Operator::Sub) => {
+                self.line.tokens[self.next - 1].prefix.set(true);
                 if matches!(self.peek(), Some(Kind::Number(n)) if *n == 1_u64 << 63) {
                     self.take();
                     Expr::Integer(i64::MIN)
@@ -294,8 +312,45 @@ impl Parser<'_> {
     }
 
     fn statement(&mut self, indent: usize) -> Result<Statement, Diagnostic> {
+        let has_body = self
+            .lines
+            .get(self.next + 1)
+            .is_some_and(|l| l.indent > indent);
         let mut tokens = Tokens::new(self.take_line());
         let header = tokens.span();
+        if (has_body && tokens.word("match")) || tokens.statement_word("match") {
+            let value = tokens.expression(1)?;
+            tokens.finish()?;
+            let mut arms = Vec::new();
+            while let Some(line) = self.lines.get(self.next).filter(|l| l.indent > indent) {
+                check_indent(line, indent + 4)?;
+                let mut pattern = Tokens::new(self.take_line());
+                let (name, span) = pattern.identifier()?;
+                let binding = if pattern.accept(&Kind::Open) {
+                    let identifier = pattern.identifier()?;
+                    pattern.required(Kind::Close, "expected ')' after the binding")?;
+                    Some(identifier)
+                } else {
+                    None
+                };
+                pattern.finish()?;
+                let body = self.block(indent + 8, span)?;
+                arms.push(Arm {
+                    name,
+                    span,
+                    binding,
+                    body,
+                });
+            }
+            if arms.is_empty() {
+                return Err(Diagnostic::new(
+                    "E001",
+                    header,
+                    "expected indented match arms",
+                ));
+            }
+            return Ok(Statement::Match { value, arms });
+        }
         if tokens.word("if") {
             let condition = tokens.expression(1)?;
             tokens.finish()?;
@@ -344,7 +399,7 @@ impl Parser<'_> {
             Statement::Break(header)
         } else if tokens.word("continue") {
             Statement::Continue(header)
-        } else if tokens.word("return") {
+        } else if tokens.word("return") || tokens.statement_word("bark") {
             let value = tokens
                 .peek()
                 .is_some()
@@ -437,11 +492,22 @@ impl Parser<'_> {
         check_indent(line, 0)?;
         let mut tokens = Tokens::new(line);
         let public = tokens.word("public") || tokens.word("pub");
-        tokens.word("struct");
+        let is_enum = tokens.word("enum");
+        if !is_enum {
+            tokens.word("struct");
+        }
         let (name, span) = tokens.identifier()?;
         tokens.finish()?;
         let Some(first) = self.lines.get(self.next) else {
-            return Err(Diagnostic::new("E001", span, "expected record fields"));
+            return Err(Diagnostic::new(
+                "E001",
+                span,
+                if is_enum {
+                    "expected enum variants"
+                } else {
+                    "expected record fields"
+                },
+            ));
         };
         check_indent(first, 4)?;
         let mut fields = Vec::new();
@@ -452,11 +518,22 @@ impl Parser<'_> {
             check_indent(line, 4)?;
             let mut tokens = Tokens::new(self.take_line());
             let (name, span) = tokens.identifier()?;
-            let ty = tokens.type_ref()?;
+            let ty = if is_enum {
+                if tokens.accept(&Kind::Open) {
+                    let ty = tokens.type_ref()?;
+                    tokens.required(Kind::Close, "expected ')' after the payload type")?;
+                    ty
+                } else {
+                    TypeRef::Builtin(Type::Void)
+                }
+            } else {
+                tokens.type_ref()?
+            };
             tokens.finish()?;
             fields.push(Field { name, span, ty });
         }
         Ok(Record {
+            is_enum,
             public,
             name,
             span,
@@ -545,7 +622,7 @@ pub(super) fn parse_lines(lines: &[Line]) -> Result<Unit, Diagnostic> {
             imports.push(parser.import()?);
         } else {
             let _ = header.word("public") || header.word("pub");
-            if header.word("struct") {
+            if header.word("struct") || header.word("enum") {
                 records.push(parser.record()?);
             } else {
                 functions.push(parser.function()?);

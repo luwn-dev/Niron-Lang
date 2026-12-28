@@ -92,7 +92,8 @@ static _Noreturn void allocation_failed(void) {
 }
 
 void niron_text_retain(NironText *text) {
-    if (!text->references) return;
+    /* Inactive enum payloads contain null text handles. */
+    if (!text || !text->references) return;
     if (text->references == UINT64_MAX) allocation_failed();
     ++text->references;
 }

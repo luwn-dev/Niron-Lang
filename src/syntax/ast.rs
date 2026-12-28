@@ -85,6 +85,7 @@ pub struct Unit {
 }
 
 pub struct Record {
+    pub is_enum: bool,
     pub public: bool,
     pub name: String,
     pub span: Span,
@@ -128,7 +129,18 @@ pub struct Parameter {
     pub borrowed: bool,
 }
 
+pub struct Arm {
+    pub name: String,
+    pub span: Span,
+    pub binding: Option<(String, Span)>,
+    pub body: Vec<Statement>,
+}
+
 pub enum Statement {
+    Match {
+        value: Expression,
+        arms: Vec<Arm>,
+    },
     Bind {
         name: String,
         span: Span,
@@ -182,6 +194,7 @@ pub enum Expr {
     Move(String),
     Borrow(String, Vec<String>),
     Call(String, Vec<Expression>),
+    VariantCall(String, String, String, Vec<Expression>),
     QualifiedCall(String, String, Vec<Expression>),
     QualifiedValue(String, Vec<String>),
     Negate(Box<Expression>),

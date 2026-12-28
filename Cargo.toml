@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.93"
 publish = false
 license = "MIT OR Apache-2.0 OR GPL-3.0-only"
-repository = "https://github.com/LuwnFM/Niron"
+repository = "https://github.com/luwn-dev/Niron-Lang"
 
 [dependencies]
 cranelift-codegen = { version = "=0.128.3", default-features = false, features = ["std", "x86"] }

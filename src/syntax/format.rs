@@ -1,8 +1,8 @@
 use crate::diagnostic::Diagnostic;
 
+use super::AliasStyle;
 use super::lexer::{Kind, Line, lex};
 use super::parser::{parse_lines, reserved};
-use super::{AliasStyle, Operator};
 
 pub fn format(source: &str, style: AliasStyle) -> Result<String, Diagnostic> {
     let without_bom = source.strip_prefix('\u{feff}').unwrap_or(source);
@@ -59,12 +59,7 @@ fn format_line(raw: &str, line: &Line, output: &mut String, style: AliasStyle) {
                 .and_then(|alias| alias.spelling(style))
                 .unwrap_or(original),
         );
-        after_prefix = token.kind == Kind::Op(Operator::Sub)
-            && match previous {
-                Some(Kind::Open | Kind::Comma | Kind::Assign | Kind::Op(_)) => true,
-                Some(Kind::Word(word)) => matches!(word.as_str(), "if" | "while" | "return"),
-                _ => false,
-            };
+        after_prefix = token.prefix.get();
         previous = Some(&token.kind);
     }
 

@@ -40,6 +40,11 @@ pub struct Block {
 }
 
 pub enum Statement {
+    Match {
+        local: LocalId,
+        value: Expression,
+        arms: Vec<Block>,
+    },
     Store(LocalId, Expression),
     StoreField(LocalId, u64, Expression),
     Own(LocalId, Expression),
@@ -84,6 +89,7 @@ pub enum Expr {
     FileStatus(FileStatus),
     Text(String),
     Local(LocalId),
+    Variant(usize, usize, Option<Box<Expression>>),
     RecordNew(usize, Vec<Expression>),
     RecordField(LocalId, u64),
     NewBuffer,
@@ -135,4 +141,14 @@ pub enum LengthKind {
     TextBytes,
     Buffer,
     IntList,
+}
+
+impl FileStatus {
+    pub const VARIANTS: [(&'static str, Self); 5] = [
+        ("ok", Self::Ok),
+        ("not_found", Self::NotFound),
+        ("permission_denied", Self::PermissionDenied),
+        ("invalid_path", Self::InvalidPath),
+        ("io_error", Self::IoError),
+    ];
 }
