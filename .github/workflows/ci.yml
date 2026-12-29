@@ -52,6 +52,26 @@ jobs:
         run: |
           cc -std=c99 -O2 -Itarget/nice-src/include target/nice-src/src/{cli,niron_nice,niron_nice_exact}.c -o target/niron-nice
           python3 scripts/check-nice.py target/debug/niron target/niron-nice
+      - name: Generate the NiCE rank function with Puppy and NironCC
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          fetch_source() {
+            git init -q --object-format=sha256 "$tmp/$1"
+            git -C "$tmp/$1" fetch --quiet --depth=1 "https://github.com/luwn-dev/$1.git" "$2"
+            git -C "$tmp/$1" checkout --quiet --detach "$2"
+          }
+          fetch_source Niron-Puppy f96560353adf6e5923c514d440c9fab451a4c76b0d253b0d659590eed1cc58ac
+          fetch_source Niron-CC 629a1fd4211ecd802ffbc54fc2171c434b506007159f93a487e85821c755bea7
+          python3 -c 'import sys; sys.stdout.buffer.write(bytes.fromhex(sys.stdin.read()))' < "$tmp/Niron-Puppy/bootstrap/g0.hex" > "$tmp/g0"
+          chmod +x "$tmp/g0"
+          sh "$tmp/Niron-Puppy/scripts/native-core.sh" "$tmp/g0" "$tmp/core"
+          "$tmp/core/core-d" -o "$tmp/nironcc" "$tmp/Niron-CC/src/nironcc.c"
+          export NIRON="$PWD/target/debug/niron" NIRON_NICE="$PWD/target/niron-nice" NIRON_CC="$tmp/nironcc"
+          sh scripts/check-nironcc.sh
       - name: Check generated buffer cleanup with sanitizers
         if: runner.os == 'Linux'
         shell: bash

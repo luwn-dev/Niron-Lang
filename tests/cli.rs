@@ -2206,7 +2206,11 @@ fn invalid_choices_and_moves_have_source_diagnostics() {
             "E122",
             6,
         ),
-        ("match Opt.None\n        _(v)\n            return", "E122", 6),
+        (
+            "match Opt.None\n        _(v)\n            return",
+            "E122",
+            6,
+        ),
         (
             "match Opt.None\n        _\n            return\n        None\n            return",
             "E122",
