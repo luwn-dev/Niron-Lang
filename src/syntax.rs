@@ -5,6 +5,7 @@ mod ast;
 mod format;
 mod lexer;
 mod parser;
+mod tokens;
 
 pub use alias::AliasStyle;
 pub use ast::{
@@ -13,3 +14,4 @@ pub use ast::{
 };
 pub use format::format;
 pub use parser::parse;
+pub use tokens::{nice_records, tokens};

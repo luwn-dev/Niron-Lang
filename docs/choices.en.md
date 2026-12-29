@@ -53,3 +53,20 @@ niron nice unpack < samples.nice > restored.bin
 Check each exit code before using the output. A failed operation may leave partial data. NiCE expects structured records, not arbitrary files.
 
 On Linux x86-64, run `sh scripts/check-nironcc.sh` with `NIRON`, `NIRON_CC` and `NIRON_NICE` set to absolute executable paths. [NironCC](https://github.com/luwn-dev/Niron-CC) generates a rank function in an ELF object. A small host C adapter widens its result for Niron. The Niron program checks every rank and writes 21,846 records, crossing the first NiCE frame boundary. The script compares the unpacked bytes with the original.
+
+## Token records
+
+Use `niron tokens examples/lexer.nrn` to inspect the production lexer without parsing, resolving imports or running the program. JSON schema 1 reports a kind and a half-open byte range for each token, measured from the beginning of the original UTF-8 file. A BOM counts toward offsets. A lexical error reports diagnostics on stderr and produces no token stream.
+
+For a binary stream use a binary-safe shell and check the status of each command before continuing.
+
+```sh
+niron tokens examples/lexer.nrn --nice-records > lexer.pairs
+niron nice pack < lexer.pairs > lexer.nice
+niron nice verify < lexer.nice
+niron nice unpack < lexer.nice > restored.pairs
+```
+
+Each pair stores one original byte followed by a rank. Rank 0 preserves trivia, including the BOM, whitespace and comments. The first byte of a word, integer, float, text, operator, assignment or punctuation has rank 1 through 7 respectively. Rank 8 continues the preceding token. The pairs carry no schema identifier. Record the schema version separately. Extracting the first byte of each pair restores the original file exactly.
+
+The codec compresses the annotated stream. The archive can be larger than the unannotated source. The compiler does not require the codec to read a source file.

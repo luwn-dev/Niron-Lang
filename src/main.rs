@@ -24,6 +24,7 @@ const USAGE: &str = "Usage:
   niron build <file.niron|file.nrn> [--source <file>]... [-o <file>] [--target windows-x64|linux-x64] [--opt none|speed|size] [--library <file>]...
   niron test <file.niron|file.nrn> [--source <file>]... [--filter <name>] [--against <report.json>] [--json] [--library <file>]...
   niron nice pack|unpack|verify (binary stdin/stdout, requires niron-nice)
+  niron tokens <file> [--nice-records]
   niron emit c <file.niron|file.nrn> [--source <file>]... (experimental scalar subset)
   niron abi <file.niron|file.nrn> [--source <file>]... [--target windows-x64|linux-x64]
   niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]... [--args ...]
@@ -32,7 +33,7 @@ const USAGE: &str = "Usage:
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
   build, run, test: [--backend cranelift|c] (C preview requires cc on Linux or Zig on Windows)
   Short commands: c (check), b (build), r (run), t (test), fmt (format)
-  niron help [emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  niron help [tokens|emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
@@ -613,6 +614,27 @@ fn is_source_path(path: &OsStr) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("niron") || ext.eq_ignore_ascii_case("nrn"))
 }
 
+fn token_report(path: &Path, binary: bool) -> Result<u8, String> {
+    let source = fs::read_to_string(path).map_err(|error| write_error(path, error))?;
+    let ranges = match syntax::tokens(&source) {
+        Ok(ranges) => ranges,
+        Err(error) => {
+            report(path, None, &error, false);
+            return Ok(1);
+        }
+    };
+    let bytes = if binary {
+        syntax::nice_records(&source, &ranges)
+    } else {
+        let report = serde_json::json!({"schema_version": 1, "tokens": ranges});
+        serde_json::to_vec(&report).map_err(|error| error.to_string())?
+    };
+    io::stdout()
+        .write_all(&bytes)
+        .map_err(|error| error.to_string())?;
+    Ok(0)
+}
+
 fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
     let command = arguments.next();
     if let Some(path) = command.as_deref().filter(|path| is_source_path(path)) {
@@ -641,6 +663,15 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                 .code()
                 .and_then(|code| u8::try_from(code).ok())
                 .unwrap_or(3));
+        }
+        Some("tokens") => {
+            let path = arguments.next().ok_or("expected a source path")?;
+            let binary = match arguments.next().as_deref() {
+                None => false,
+                Some(flag) if flag == "--nice-records" && arguments.next().is_none() => true,
+                _ => return Err("expected niron tokens <file> [--nice-records]".into()),
+            };
+            return token_report(Path::new(&path), binary);
         }
         Some("emit") => {
             if arguments.next().as_deref() != Some(OsStr::new("c")) {
@@ -685,6 +716,9 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                         "Use return (expression) for parentheses. bark(...) is a normal function call."
                     );
                 }
+                Some("tokens") => println!(
+                    "niron tokens file.nrn prints JSON with zero-based UTF-8 byte ranges. --nice-records writes binary byte/rank pairs instead."
+                ),
                 Some("emit") => println!(
                     "niron emit c main.nrn > main.c emits experimental C for Int and Bool. Compile with runtime/console.c from the same package."
                 ),

@@ -1,5 +1,6 @@
 """Cross-check a Niron-written scanner against independent byte patterns."""
 from pathlib import Path
+import json
 import re
 import subprocess
 import sys
@@ -19,7 +20,7 @@ token = re.compile(
 
 
 def expected(data):
-    i = 0
+    i = 3 if data.startswith(b"\xef\xbb\xbf") else 0
     while i < len(data):
         match = token.match(data, i)
         if match is None:
@@ -45,6 +46,31 @@ def check(command, path):
         )
         raise ValueError(f"{path} output line {i + 1}: {actual[i:i+3]} vs {reference[i:i+3]}")
 
+    rust = subprocess.run([compiler, "tokens", path], capture_output=True, timeout=30)
+    binary = subprocess.run([compiler, "tokens", path, "--nice-records"],
+                            capture_output=True, timeout=30)
+    if any(t in ("unexpected_byte", "invalid_text") for t in reference):
+        for result in (rust, binary):
+            if result.returncode != 1 or result.stdout or not result.stderr:
+                raise ValueError(f"{path}: expected a lexical error, got {result}")
+        return
+    rust.check_returncode()
+    binary.check_returncode()
+    report = json.loads(rust.stdout)
+    flat = []
+    data = path.read_bytes()
+    ranks = bytearray(len(data))
+    kinds = ["word", "integer", "float", "text", "operator", "assign", "punctuation"]
+    for token_range in report["tokens"]:
+        kind, start, end = (token_range[k] for k in ("kind", "start", "end"))
+        flat.extend([kind, str(start), str(end)])
+        ranks[start] = kinds.index(kind) + 1
+        ranks[start + 1:end] = bytes([8]) * (end - start - 1)
+    if report["schema_version"] != 1 or flat != actual:
+        raise ValueError(f"Rust/Niron token mismatch for {path}")
+    if binary.stdout[::2] != data or binary.stdout[1::2] != ranks:
+        raise ValueError(f"NiCE records changed token ranges or source bytes for {path}")
+
 
 with tempfile.TemporaryDirectory() as work:
     app = Path(work) / ("lexer.exe" if sys.platform == "win32" else "lexer")
@@ -55,7 +81,8 @@ with tempfile.TemporaryDirectory() as work:
             check([app], example)
     fixture = Path(work) / "scanner input.nrn"
     for data in (
-        b"", b"# comment", b"Ab_z9 12.3 7. 1.2.3 == != <= >= - + * / %\r\n",
+        b"", b"# comment", b"\xef\xbb\xbf# header\r\nfn main\r\n    print(42)",
+        'print("🌿中文") # test'.encode(), b"Ab_z9 12.3 7. 1.2.3 == != <= >= - + * / %\r\n",
         '"🌿 # знак" # мир'.encode(), rb'"\n\r\t\0\"\\"', b"!",
         b'"unfinished', b'"line\nbreak"', b'"bad\\q"', b'"trailing\\', b"12\t3",
     ):

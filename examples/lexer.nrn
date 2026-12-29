@@ -60,6 +60,11 @@ fn emit(kind Text, start Int, end Int)
 fn scan(bytes borrow Buffer)
     let limit = len(bytes)
     var i = 0
+    if limit >= 3
+        if buffer_get(bytes, 0) == 239
+            if buffer_get(bytes, 1) == 187
+                if buffer_get(bytes, 2) == 191
+                    i = 3
     while i < limit
         let start = i
         let c = buffer_get(bytes, i)

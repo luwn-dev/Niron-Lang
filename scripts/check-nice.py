@@ -38,3 +38,17 @@ stream([niron, "nice", "pack"], bytes([0, 21]), 2)
 damaged = bytearray(packed)
 damaged[10] ^= 1  # First frame CRC.
 stream([niron, "nice", "verify"], damaged, 2)
+
+# Measure token records separately from source size. Tags add information.
+totals = [0, 0, 0]
+for path in sorted((root / "examples").rglob("*")):
+    if path.suffix not in (".nrn", ".niron"):
+        continue
+    source = path.read_bytes()
+    tagged = stream([niron, "tokens", path, "--nice-records"], b"")
+    packed = stream([niron, "nice", "pack"], tagged)
+    restored = stream([niron, "nice", "unpack"], packed)
+    if restored != tagged or restored[::2] != source:
+        raise ValueError(f"source archive mismatch for {path}")
+    totals = [total + len(data) for total, data in zip(totals, (source, tagged, packed))]
+print("Token corpus bytes: source=%d tagged=%d NiCE=%d" % tuple(totals))
