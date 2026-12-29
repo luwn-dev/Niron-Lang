@@ -10,7 +10,9 @@ pub fn exports(program: &Program, header: bool) -> Result<String, String> {
     }
     let mut output = String::new();
     if header {
-        output.push_str("#pragma once\n#include <stdint.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n");
+        output.push_str(
+            "#pragma once\n#include <stdint.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n",
+        );
     }
     for (name, id) in &program.exports {
         let function = &program.functions[*id];
@@ -18,7 +20,9 @@ pub fn exports(program: &Program, header: bool) -> Result<String, String> {
         if !function.parameters.iter().all(supported)
             || (function.result != Type::Void && !supported(&function.result))
         {
-            return Err(format!("cannot export '{name}': expected Int or Float64 ABI"));
+            return Err(format!(
+                "cannot export '{name}': expected Int or Float64 ABI"
+            ));
         }
         let result = c_type(function.result);
         let mut params = Vec::new();

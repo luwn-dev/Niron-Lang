@@ -9,13 +9,14 @@ pub enum Type {
     IntList,
     Float64,
     FileStatus,
+    FileHandle,
     Record(usize),
     Void,
 }
 
 impl Type {
     pub fn unique(self) -> bool {
-        matches!(self, Self::Buffer | Self::IntList)
+        matches!(self, Self::Buffer | Self::IntList | Self::FileHandle)
     }
 
     pub fn needs_drop(self) -> bool {
@@ -30,6 +31,7 @@ impl Type {
             "Buffer" => Some(Self::Buffer),
             "IntList" => Some(Self::IntList),
             "Float64" => Some(Self::Float64),
+            "FileHandle" => Some(Self::FileHandle),
             "FileStatus" => Some(Self::FileStatus),
             _ => None,
         }
@@ -43,6 +45,7 @@ impl Type {
             Self::Buffer => "Buffer",
             Self::IntList => "IntList",
             Self::Float64 => "Float64",
+            Self::FileHandle => "FileHandle",
             Self::FileStatus => "FileStatus",
             Self::Record(_) => "record",
             Self::Void => "no value",

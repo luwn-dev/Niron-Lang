@@ -21,7 +21,9 @@ impl Storage {
             Type::Integer => Some(Self::Integer64),
             Type::Float64 => Some(Self::Float64),
             Type::Boolean | Type::FileStatus => Some(Self::Byte),
-            Type::Text | Type::Buffer | Type::IntList | Type::Record(_) => Some(Self::Pointer),
+            Type::Text | Type::Buffer | Type::IntList | Type::FileHandle | Type::Record(_) => {
+                Some(Self::Pointer)
+            }
             Type::Void => None,
         }
     }
@@ -353,6 +355,7 @@ pub fn check(catalog: &RecordNames<'_>) -> Result<Vec<RecordLayout>, Diagnostic>
                             | Type::Text
                             | Type::Buffer
                             | Type::IntList
+                            | Type::FileHandle
                     ) =>
                 {
                     *ty

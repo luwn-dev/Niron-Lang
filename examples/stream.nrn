@@ -1,0 +1,26 @@
+# niron run examples/stream.nrn --args path/to/file
+# Count bytes without loading the complete file into memory.
+fn main
+    if argc() != 1
+        print("expected one path")
+        return
+    var source = file_handle()
+    let opened = file_open_read(source, arg(0))
+    if opened != FileStatus.ok
+        print(opened)
+        return
+    var total = 0
+    while true
+        var chunk = buffer()
+        let status = file_read_chunk(source, chunk, 4096)
+        if status != FileStatus.ok
+            print(status)
+            return
+        if len(chunk) == 0
+            break
+        total = total + len(chunk)
+    let closed = file_close(source)
+    if closed != FileStatus.ok
+        print(closed)
+        return
+    print(total)

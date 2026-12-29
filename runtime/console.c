@@ -575,17 +575,60 @@ static FILE *open_binary(const NironText *path, int write, NironFileStatus *stat
     return file;
 }
 
-int64_t niron_file_read(const NironText *path, NironBuffer *buffer) {
-    NironFileStatus status;
-    FILE *file = open_binary(path, 0, &status);
-    if (!file) return status;
+typedef struct NironFile {
+    FILE *stream;
+    int writing;
+} NironFile;
 
+NironFile *niron_file_new(void) {
+    NironFile *handle = malloc(sizeof(*handle));
+    if (!handle) allocation_failed();
+    *handle = (NironFile){0};
+    return handle;
+}
+
+static NironFileStatus file_open(NironFile *handle, const NironText *path, int writing) {
+    if (!handle || handle->stream) return FILE_IO_ERROR;
+    NironFileStatus status;
+    handle->stream = open_binary(path, writing, &status);
+    if (handle->stream) handle->writing = writing;
+    return status;
+}
+
+int64_t niron_file_open_read(NironFile *handle, const NironText *path) {
+    return file_open(handle, path, 0);
+}
+
+int64_t niron_file_open_write(NironFile *handle, const NironText *path) {
+    return file_open(handle, path, 1);
+}
+
+int64_t niron_file_close(NironFile *handle) {
+    if (!handle || !handle->stream) return FILE_IO_ERROR;
+    FILE *stream = handle->stream;
+    // fclose consumes the stream even if a buffered write fails.
+    handle->stream = NULL;
+    return fclose(stream) ? FILE_IO_ERROR : FILE_OK;
+}
+
+void niron_file_drop(NironFile *handle) {
+    if (!handle) return;
+    if (handle->stream) niron_file_close(handle);
+    free(handle);
+}
+
+static NironFileStatus read_buffer(FILE *file, NironBuffer *buffer, uint64_t remaining,
+                                   int close_after) {
+    NironFileStatus status = FILE_OK;
     // Keep partial reads separate so the destination is unchanged on failure.
     NironBufferChunk *top = NULL;
     NironBufferChunk *bottom = NULL;
     unsigned char bytes[sizeof(top->bytes)];
-    size_t size;
-    while ((size = fread(bytes, 1, sizeof(bytes), file)) != 0) {
+    while (remaining) {
+        size_t request = remaining < sizeof(bytes) ? (size_t)remaining : sizeof(bytes);
+        size_t size = fread(bytes, 1, request, file);
+        if (!size) break;
+        remaining -= size;
         NironBufferChunk *chunk = malloc(sizeof(*chunk));
         if (!chunk) {
             status = FILE_IO_ERROR;
@@ -600,7 +643,7 @@ int64_t niron_file_read(const NironText *path, NironBuffer *buffer) {
         top = chunk;
     }
     if (ferror(file)) status = FILE_IO_ERROR;
-    if (fclose(file)) status = FILE_IO_ERROR;
+    if (close_after && fclose(file)) status = FILE_IO_ERROR;
 
     if (status != FILE_OK) {
         free_buffer_chunks(top);
@@ -613,19 +656,36 @@ int64_t niron_file_read(const NironText *path, NironBuffer *buffer) {
     return status;
 }
 
+static NironFileStatus write_buffer(FILE *file, const NironBuffer *buffer) {
+    for (const NironBufferChunk *chunk = buffer->bottom; chunk; chunk = chunk->next) {
+        if (fwrite(chunk->bytes, 1, chunk->used, file) != chunk->used) return FILE_IO_ERROR;
+    }
+    return ferror(file) ? FILE_IO_ERROR : FILE_OK;
+}
+
+int64_t niron_file_read_chunk(NironFile *handle, NironBuffer *buffer, int64_t limit) {
+    if (!handle || !handle->stream || handle->writing || limit <= 0) return FILE_IO_ERROR;
+    return read_buffer(handle->stream, buffer, (uint64_t)limit, 0);
+}
+
+int64_t niron_file_write_chunk(NironFile *handle, NironBuffer *buffer) {
+    if (!handle || !handle->stream || !handle->writing) return FILE_IO_ERROR;
+    return write_buffer(handle->stream, buffer);
+}
+
+int64_t niron_file_read(const NironText *path, NironBuffer *buffer) {
+    NironFileStatus status;
+    FILE *file = open_binary(path, 0, &status);
+    if (!file) return status;
+    return read_buffer(file, buffer, UINT64_MAX, 1);
+}
+
 int64_t niron_file_write(const NironText *path, NironBuffer *buffer) {
     NironFileStatus status;
     FILE *file = open_binary(path, 1, &status);
     if (!file) return status;
-
-    for (NironBufferChunk *chunk = buffer->bottom; chunk; chunk = chunk->next) {
-        if (fwrite(chunk->bytes, 1, chunk->used, file) != chunk->used) {
-            status = FILE_IO_ERROR;
-            break;
-        }
-    }
-    if (fclose(file)) status = FILE_IO_ERROR;
-    return status;
+    status = write_buffer(file, buffer);
+    return fclose(file) ? FILE_IO_ERROR : status;
 }
 
 static _Noreturn void overflow(void) {

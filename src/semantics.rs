@@ -1,4 +1,5 @@
 mod choices;
+mod handles;
 
 use std::collections::HashMap;
 
@@ -1170,7 +1171,7 @@ impl<'a> Checker<'a> {
             (LengthKind::TextBytes, self.expect(value, Type::Text)?)
         } else if !matches!(&value.kind, syntax::Expr::Borrow(..))
             && let Some((local, place)) = self.place(value)?
-            && place.ty.unique()
+            && matches!(place.ty, Type::Buffer | Type::IntList)
         {
             self.require_place(local, place, "collection owner", value.span)?;
             let kind = if place.ty == Type::Buffer {
@@ -1289,6 +1290,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(id) = self.symbols.resolve(self.file, name) {
             return self.call_function(id, name, values, span);
+        }
+        if let Some(op) = crate::hir::HandleOp::resolve(name) {
+            return self.handle_call(op, values, span);
         }
         if name == "utf8_encode" {
             Self::arity(name, values, 1, span)?;
@@ -1469,7 +1473,8 @@ impl<'a> Checker<'a> {
                     .related(parameter.span));
                 }
                 self.require_access(local, place, name, value.span, parameter.mode)?;
-                self.active_borrows.push((place, value.span, parameter.mode));
+                self.active_borrows
+                    .push((place, value.span, parameter.mode));
                 arguments.push(Expression {
                     ty: place.ty,
                     kind: Expr::Borrow(place),

@@ -70,6 +70,13 @@ enum Runtime {
     TextByte,
     BufferPop,
     BufferEmpty,
+    FileNew,
+    FileOpenRead,
+    FileOpenWrite,
+    FileReadChunk,
+    FileWriteChunk,
+    FileClose,
+    FileDrop,
     BufferDrop,
     FileRead,
     FileWrite,
@@ -93,7 +100,7 @@ enum Runtime {
 }
 
 impl Runtime {
-    const ALL: [Self; 45] = [
+    const ALL: [Self; 52] = [
         Self::PrintInteger,
         Self::PrintBoolean,
         Self::PrintText,
@@ -119,6 +126,13 @@ impl Runtime {
         Self::TextByte,
         Self::BufferPop,
         Self::BufferEmpty,
+        Self::FileNew,
+        Self::FileOpenRead,
+        Self::FileOpenWrite,
+        Self::FileReadChunk,
+        Self::FileWriteChunk,
+        Self::FileClose,
+        Self::FileDrop,
         Self::BufferDrop,
         Self::FileRead,
         Self::FileWrite,
@@ -142,7 +156,7 @@ impl Runtime {
     ];
 
     fn declaration(self) -> (&'static str, &'static [Type], Type) {
-        use Type::{Buffer, Float64, IntList, Integer, Text, Void};
+        use Type::{Buffer, FileHandle, Float64, IntList, Integer, Text, Void};
 
         // The C runtime exchanges Boolean values as int64_t.
         match self {
@@ -171,6 +185,17 @@ impl Runtime {
             Self::TextByte => ("niron_text_byte", &[Text, Integer], Integer),
             Self::BufferPop => ("niron_buffer_pop", &[Buffer], Integer),
             Self::BufferEmpty => ("niron_buffer_empty", &[Buffer], Integer),
+            Self::FileNew => ("niron_file_new", &[], FileHandle),
+            Self::FileOpenRead => ("niron_file_open_read", &[FileHandle, Text], Integer),
+            Self::FileOpenWrite => ("niron_file_open_write", &[FileHandle, Text], Integer),
+            Self::FileReadChunk => (
+                "niron_file_read_chunk",
+                &[FileHandle, Buffer, Integer],
+                Integer,
+            ),
+            Self::FileWriteChunk => ("niron_file_write_chunk", &[FileHandle, Buffer], Integer),
+            Self::FileClose => ("niron_file_close", &[FileHandle], Integer),
+            Self::FileDrop => ("niron_file_drop", &[FileHandle], Void),
             Self::BufferDrop => ("niron_buffer_drop", &[Buffer], Void),
             Self::FileRead => ("niron_file_read", &[Text, Buffer], Integer),
             Self::FileWrite => ("niron_file_write", &[Text, Buffer], Integer),
@@ -617,6 +642,7 @@ impl Generator<'_, '_> {
         for &(ty, offset) in self.records[id].leaves.iter().rev() {
             let routine = match ty {
                 Type::Text => Runtime::TextDrop,
+                Type::FileHandle => Runtime::FileDrop,
                 Type::Buffer => Runtime::BufferDrop,
                 Type::IntList => Runtime::ListDrop,
                 _ => continue,
@@ -658,7 +684,7 @@ impl Generator<'_, '_> {
                 let field = self.builder.ins().iadd_imm(address, offset as i64);
                 self.drop_record(id, field);
             }
-            Type::Text | Type::Buffer | Type::IntList => {
+            Type::Text | Type::Buffer | Type::IntList | Type::FileHandle => {
                 let pointer = self.module.target_config().pointer_type();
                 let value =
                     self.builder
@@ -666,6 +692,7 @@ impl Generator<'_, '_> {
                         .load(pointer, MemFlags::new(), address, offset as i32);
                 let routine = match ty {
                     Type::Text => Runtime::TextDrop,
+                    Type::FileHandle => Runtime::FileDrop,
                     Type::Buffer => Runtime::BufferDrop,
                     Type::IntList => Runtime::ListDrop,
                     _ => unreachable!(),
@@ -702,6 +729,7 @@ impl Generator<'_, '_> {
         }
         // The drop routines accept the null value left behind by a move.
         let routine = match ty {
+            Type::FileHandle => Runtime::FileDrop,
             Type::Buffer => Runtime::BufferDrop,
             Type::IntList => Runtime::ListDrop,
             Type::Text => Runtime::TextDrop,
@@ -846,7 +874,11 @@ impl Generator<'_, '_> {
                     Type::Boolean => Runtime::PrintBoolean,
                     Type::Text => Runtime::PrintText,
                     Type::FileStatus => Runtime::PrintFileStatus,
-                    Type::Void | Type::Buffer | Type::IntList | Type::Record(_) => {
+                    Type::Void
+                    | Type::Buffer
+                    | Type::IntList
+                    | Type::FileHandle
+                    | Type::Record(_) => {
                         unreachable!("the checker requires a printable value")
                     }
                 };
@@ -929,6 +961,31 @@ impl Generator<'_, '_> {
             Expr::BufferEmpty(place) => {
                 let owner = self.place(*place);
                 self.runtime_byte(Runtime::BufferEmpty, &[owner])
+            }
+            Expr::Handle(op, args) => {
+                use crate::hir::HandleOp;
+                let routine = match op {
+                    HandleOp::New => Runtime::FileNew,
+                    HandleOp::OpenRead => Runtime::FileOpenRead,
+                    HandleOp::OpenWrite => Runtime::FileOpenWrite,
+                    HandleOp::Read => Runtime::FileReadChunk,
+                    HandleOp::Write => Runtime::FileWriteChunk,
+                    HandleOp::Close => Runtime::FileClose,
+                };
+                let mut values = Vec::new();
+                for arg in args {
+                    values.push(self.value(arg)?);
+                }
+                if matches!(op, HandleOp::New) {
+                    return Ok(Some(self.runtime_value(routine, &values)));
+                }
+                let status = self.runtime_byte(routine, &values);
+                for (arg, value) in args.iter().zip(values) {
+                    if arg.ty == Type::Text {
+                        self.drop_temporary(arg.ty, value);
+                    }
+                }
+                status
             }
             Expr::File(operation, path, place) => {
                 let path = self.value(path)?;

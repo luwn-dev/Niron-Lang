@@ -116,6 +116,7 @@ pub enum Expr {
     TextByte(Box<Expression>, Box<Expression>),
     BufferPop(Place),
     BufferEmpty(Place),
+    Handle(HandleOp, Vec<Expression>),
     File(FileOperation, Box<Expression>, Place),
     Convert(Box<Expression>),
     Negate(Box<Expression>),
@@ -163,4 +164,34 @@ impl FileStatus {
         ("invalid_path", Self::InvalidPath),
         ("io_error", Self::IoError),
     ];
+}
+
+#[derive(Clone, Copy)]
+pub enum HandleOp {
+    New,
+    OpenRead,
+    OpenWrite,
+    Read,
+    Write,
+    Close,
+}
+
+impl HandleOp {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::New => "file_handle",
+            Self::OpenRead => "file_open_read",
+            Self::OpenWrite => "file_open_write",
+            Self::Read => "file_read_chunk",
+            Self::Write => "file_write_chunk",
+            Self::Close => "file_close",
+        }
+    }
+
+    pub fn resolve(name: &str) -> Option<Self> {
+        use HandleOp::*;
+        [New, OpenRead, OpenWrite, Read, Write, Close]
+            .into_iter()
+            .find(|op| op.name() == name)
+    }
 }

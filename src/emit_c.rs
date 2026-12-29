@@ -18,6 +18,14 @@ const PRELUDE: &str = r#"/* Compile together with runtime/console.c from the sam
 typedef struct NironText NironText;
 typedef struct NironBuffer NironBuffer;
 typedef struct NironIntList NironIntList;
+typedef struct NironFile NironFile;
+NironFile *niron_file_new(void);
+void niron_file_drop(NironFile *);
+int64_t niron_file_open_read(NironFile *, const NironText *);
+int64_t niron_file_open_write(NironFile *, const NironText *);
+int64_t niron_file_close(NironFile *);
+int64_t niron_file_read_chunk(NironFile *, NironBuffer *, int64_t);
+int64_t niron_file_write_chunk(NironFile *, NironBuffer *);
 NironText *niron_literal(const unsigned char *, uint64_t);
 NironText *niron_arg(int64_t);
 void niron_text_retain(NironText *);
@@ -72,6 +80,7 @@ fn c_type(ty: Type) -> String {
         Type::Integer | Type::Boolean | Type::FileStatus => "int64_t".into(),
         Type::Text => "NironText *".into(),
         Type::Buffer => "NironBuffer *".into(),
+        Type::FileHandle => "NironFile *".into(),
         Type::IntList => "NironIntList *".into(),
         Type::Float64 => "double".into(),
         Type::Record(id) => format!("R{id}"),
@@ -139,7 +148,11 @@ pub fn unit(program: &Program, entry: Option<usize>) -> Result<String, String> {
         out.code.push_str("}\n");
     }
     if let Some(entry) = entry {
-        writeln!(out.code, "\nvoid niron_entry(void) {{ niron_fn{entry}(); }}").unwrap();
+        writeln!(
+            out.code,
+            "\nvoid niron_entry(void) {{ niron_fn{entry}(); }}"
+        )
+        .unwrap();
     } else {
         out.code.push_str(&exports(program, false)?);
     }
@@ -176,6 +189,7 @@ impl Writer<'_> {
             Type::Record(id) => return self.release_record(id, name),
             Type::Text => "niron_text_drop",
             Type::Buffer => "niron_buffer_drop",
+            Type::FileHandle => "niron_file_drop",
             Type::IntList => "niron_list_drop",
             _ => return,
         };
@@ -389,6 +403,21 @@ impl Writer<'_> {
                 let call = format!("niron_text_slice({value}, {start}, {end})");
                 texts.push(value);
                 call
+            }
+            Expr::Handle(op, args) => {
+                let mut values = Vec::new();
+                for arg in args {
+                    let value = self.expr(arg)?;
+                    if arg.ty == Type::Text {
+                        texts.push(value.clone());
+                    }
+                    values.push(value);
+                }
+                let name = match op {
+                    crate::hir::HandleOp::New => "file_new",
+                    _ => op.name(),
+                };
+                format!("niron_{name}({})", values.join(", "))
             }
             Expr::File(op, path, p) => {
                 let func = match op {

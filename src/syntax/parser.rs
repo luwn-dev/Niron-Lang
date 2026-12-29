@@ -121,7 +121,7 @@ impl<'a> Tokens<'a> {
             return Ok(ty);
         }
         Err(self.expected(
-            "expected Integer (Int), Boolean (Bool), Text, Buffer, IntList, Float64 or FileStatus",
+            "expected Integer (Int), Boolean (Bool), Text, Buffer, IntList, Float64, FileHandle or FileStatus",
         ))
     }
 
