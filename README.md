@@ -17,7 +17,7 @@
 
 **Release notes** [v0.3.1](docs/releases/0.3.1.md)
 
-**Development · main 0.3.1** · The [latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) is 0.2.4. Build main from source for the new features.
+**Niron 0.3.1** · [Download the portable Windows x64 build, source code and checksums](https://github.com/luwn-dev/Niron-Lang/releases/tag/v0.3.1)
 
 **Try 0.3.1 from the repository root**
 

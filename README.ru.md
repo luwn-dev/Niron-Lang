@@ -30,7 +30,7 @@
 
 **Заметки к выпуску** [v0.3.1](docs/releases/0.3.1.md)
 
-**В разработке · main 0.3.1** · [Последний опубликованный выпуск](https://github.com/luwn-dev/Niron-Lang/releases/latest) — 0.2.4. Для новых функций соберите main из исходников.
+**Niron 0.3.1** · [Скачать переносимую сборку для Windows x64, исходники и контрольные суммы](https://github.com/luwn-dev/Niron-Lang/releases/tag/v0.3.1)
 
 **Проверка 0.3.1 из корня репозитория**
 
