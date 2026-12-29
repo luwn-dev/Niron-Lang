@@ -15,17 +15,22 @@
 <p align="center"><a href="#windows-x64-installation">Get started</a> · <a href="#language">Language</a> · <a href="#roadmap">Roadmap</a></p>
 <p align="center"><a href="https://luwn-dev.github.io/Niron-Lang/">Website</a> · <a href="docs/language-core-plan.en.md">Specification</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/luwn-dev/Niron-Lang/issues">Issues</a></p>
 
-**Release notes** [v0.3.0](docs/releases/0.3.0.md)
+**Release notes** [v0.3.1](docs/releases/0.3.1.md)
 
-**Development · main 0.3.0** · The [latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) is 0.2.4. Build main from source for the new features.
+**Development · main 0.3.1** · The [latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) is 0.2.4. Build main from source for the new features.
 
-**Try 0.3.0 from the repository root**
+**Try 0.3.1 from the repository root**
 
 ```sh
+niron run examples/parser.nrn --args "20 + 11 * 2"
+niron run examples/emit-expression.nrn --args "x * 2 + 1"
+niron emit imports examples/interop/export.nrn
 niron run examples/stream.nrn --args examples/lexer.nrn
 niron run examples/results.nrn --backend c
 niron test std/tests.nrn
 ```
+
+In 0.3.1 the [expression parser](examples/expressions.nrn) and [function generator for NironCC](examples/emit-expression.nrn) are written in Niron. Store two copyable values in `Pair(Int, Text)(42, "ok")` or `Array2(Int)(20, 22)`. Use [emit imports](docs/abi.en.md) to check C definitions against foreign declarations.
 
 The [stream reader](examples/stream.nrn) counts bytes in chunks of 4,096. The [typed lookup](examples/results.nrn) distinguishes failure, absence and a value using `Result(Option(Int), Text)`. The [source modules](std/README.md) include a sorted integer map and a byte arena. Both compiler profiles support these examples.
 

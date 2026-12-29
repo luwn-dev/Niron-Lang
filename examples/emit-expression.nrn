@@ -1,0 +1,94 @@
+# niron run examples/emit-expression.nrn --args "x * 2 + 1"
+# Emit a self-contained NironCC function for a byte input. No raw source is
+# copied into C until its token has passed a strict decimal or operator check.
+import "expressions.nrn" as expressions
+
+fn literal(word Text) returns Int
+    let size = text_bytes(word)
+    if size == 0
+        return -1
+    if size > 3
+        return -1
+    if size > 1
+        if text_byte(word, 0) == 48
+            return -1
+    var value = 0
+    for i from 0 to size
+        let digit = text_byte(word, i) - 48
+        if digit < 0
+            return -1
+        if digit > 9
+            return -1
+        value = value * 10 + digit
+    if value > 255
+        return -1
+    return value
+
+fn slot(index Int) returns Text
+    return "v" + text_slice("abcdefghijklmnopqrstuvw", index, index + 1)
+
+# Bound the absolute value of every intermediate. Two previously accepted
+# bounds can be multiplied safely in Int before checking the next bound.
+fn generate(source Text, tree view IntList, count Int) returns Result(Text, Text)
+    if count > 23
+        return Result(Text, Text).Err("too many nodes")
+    var code = "int transform(int x) {\n    if (x < 0) { return 0; }\n    if (x > 255) { return 0; }\n"
+    var bounds = int_list()
+    var stack = int_list()
+    for i from 0 to count
+        let pos = i * 3
+        let word = text_slice(source, list_get(tree, pos), list_get(tree, pos + 1))
+        let children = list_get(tree, pos + 2)
+        var bound = 0
+        var rhs = word
+        if children == 0
+            if word == "x"
+                bound = 255
+            else
+                bound = literal(word)
+                if bound < 0
+                    return Result(Text, Text).Err("expected x or a decimal byte")
+        else
+            if children == 1
+                if word != "-"
+                    return Result(Text, Text).Err("expected unary minus")
+                rhs = "0 - " + slot(list_pop(stack))
+                bound = list_pop(bounds)
+            else
+                if children != 2
+                    return Result(Text, Text).Err("unsupported call")
+                let right = slot(list_pop(stack))
+                let left = slot(list_pop(stack))
+                let b = list_pop(bounds)
+                let a = list_pop(bounds)
+                if word == "*"
+                    bound = a * b
+                else
+                    if word != "+"
+                        if word != "-"
+                            return Result(Text, Text).Err("expected +, - or *")
+                    bound = a + b
+                rhs = left + " " + word + " " + right
+        if bound > 2147483647
+            return Result(Text, Text).Err("possible signed overflow")
+        list_push(bounds, bound)
+        list_push(stack, i)
+        code = code + "    int " + slot(i) + " = " + rhs + ";\n"
+    return Result(Text, Text).Ok(code + "    return " + slot(count - 1) + ";\n}")
+
+fn main
+    if argc() != 1
+        print("#error expected one expression")
+        return
+    let source = arg(0)
+    var tree = int_list()
+    match expressions.parse(source, tree)
+        Err(offset)
+            print("#error invalid expression at byte")
+            print(offset)
+        Ok(count)
+            match generate(source, tree, count)
+                Err(message)
+                    print("#error " + message)
+                Ok(code)
+                    print(code)

@@ -28,17 +28,22 @@
   <a href="CONTRIBUTING.md">Участие</a>
 </p>
 
-**Заметки к выпуску** [v0.3.0](docs/releases/0.3.0.md)
+**Заметки к выпуску** [v0.3.1](docs/releases/0.3.1.md)
 
-**В разработке · main 0.3.0** · [Последний опубликованный выпуск](https://github.com/luwn-dev/Niron-Lang/releases/latest) — 0.2.4. Для новых функций соберите main из исходников.
+**В разработке · main 0.3.1** · [Последний опубликованный выпуск](https://github.com/luwn-dev/Niron-Lang/releases/latest) — 0.2.4. Для новых функций соберите main из исходников.
 
-**Проверка 0.3.0 из корня репозитория**
+**Проверка 0.3.1 из корня репозитория**
 
 ```sh
+niron run examples/parser.nrn --args "20 + 11 * 2"
+niron run examples/emit-expression.nrn --args "x * 2 + 1"
+niron emit imports examples/interop/export.nrn
 niron run examples/stream.nrn --args examples/lexer.nrn
 niron run examples/results.nrn --backend c
 niron test std/tests.nrn
 ```
+
+В 0.3.1 [парсер выражений](examples/expressions.nrn) и [генератор функций для NironCC](examples/emit-expression.nrn) написаны на Niron. Для двух копируемых значений появились `Pair(Int, Text)(42, "ok")` и `Array2(Int)(20, 22)`. Команда [emit imports](docs/abi.ru.md) выводит объявления внешних функций для проверки C-кода.
 
 [Потоковое чтение](examples/stream.nrn) позволяет считать байты блоками по 4096. [Пример поиска](examples/results.nrn) различает ошибку, отсутствие и найденное значение через `Result(Option(Int), Text)`. В [библиотеку на Niron](std/README.md) вошли упорядоченный словарь целых чисел и байтовая арена. Примеры работают в обоих профилях сборки.
 

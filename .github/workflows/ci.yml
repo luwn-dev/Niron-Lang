@@ -57,6 +57,8 @@ jobs:
           cargo test --locked --no-default-features
           python3 scripts/check-lexer.py "$CARGO_TARGET_DIR/debug/niron" --scanner-only
           python3 scripts/check-parser.py "$CARGO_TARGET_DIR/debug/niron"
+          "$CARGO_TARGET_DIR/debug/niron" run examples/emit-expression.nrn --args "x * 2 + 1" > "$RUNNER_TEMP/transform.c"
+          target/debug/niron run examples/emit-expression.nrn --args "x * 2 + 1" | cmp - "$RUNNER_TEMP/transform.c"
           "$CARGO_TARGET_DIR/debug/niron" emit c examples/scalars.nrn > "$RUNNER_TEMP/scalars.c"
           target/debug/niron emit c examples/scalars.nrn | cmp - "$RUNNER_TEMP/scalars.c"
       - name: Compare C and Cranelift executables on Linux
@@ -101,6 +103,7 @@ jobs:
           "$tmp/core/core-d" -o "$tmp/nironcc" "$tmp/Niron-CC/src/nironcc.c"
           export NIRON="$PWD/target/debug/niron" NIRON_NICE="$PWD/target/niron-nice" NIRON_CC="$tmp/nironcc"
           sh scripts/check-nironcc.sh
+          sh scripts/check-expression.sh
       - name: Check generated buffer cleanup with sanitizers
         if: runner.os == 'Linux'
         shell: bash
@@ -341,6 +344,7 @@ jobs:
                   "toolchain/ucrtbase.lib", "docs/language-core-plan.md",
                   "examples/results.nrn", "examples/stream.nrn", "examples/interop/export.nrn",
                   "examples/scanner.nrn", "examples/expressions.nrn", "examples/parser.nrn",
+                  "examples/emit-expression.nrn",
                   "std/int_map.nrn", "std/byte_arena.nrn", "std/tests.nrn",
                   "LICENSE", "LICENSING.md", "COPYRIGHT", "NOTICE", "THIRD-PARTY.md",
                   "README.ru.md", "CONTRIBUTING.ru.md", "docs/language-core-plan.en.md", "docs/design-growth.en.md",
