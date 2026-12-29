@@ -1042,6 +1042,8 @@ impl<'a> Checker<'a> {
                 let byte = Box::new(self.expect(&values[2], Type::Integer)?);
                 (Type::Void, Expr::BufferSet(place, index, byte))
             }
+            "utf8_decode" => (Type::Text, Expr::Utf8Decode(place)),
+            "utf8_error" => (Type::Integer, Expr::Utf8Error(place)),
             "buffer_pop" => (Type::Integer, Expr::BufferPop(place)),
             "buffer_empty" => (Type::Boolean, Expr::BufferEmpty(place)),
             _ => unreachable!("only buffer operations reach this method"),
@@ -1242,7 +1244,18 @@ impl<'a> Checker<'a> {
         if let Some(id) = self.symbols.resolve(self.file, name) {
             return self.call_function(id, name, values, span);
         }
-        if matches!(name, "buffer_get" | "buffer_set") {
+        if name == "utf8_encode" {
+            Self::arity(name, values, 1, span)?;
+            let text = Box::new(self.expect(&values[0], Type::Text)?);
+            return Ok(Expression {
+                ty: Type::Buffer,
+                kind: Expr::Utf8Encode(text),
+            });
+        }
+        if matches!(
+            name,
+            "buffer_get" | "buffer_set" | "utf8_decode" | "utf8_error"
+        ) {
             return self.buffer_call(name, values, span);
         }
         if matches!(name, "buffer_slice" | "list_slice") {

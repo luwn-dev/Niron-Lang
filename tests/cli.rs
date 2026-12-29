@@ -2483,3 +2483,28 @@ fn collection_slice_checks_bounds_and_ownership() {
     let (out, json) = check(source);
     assert!(out.status.success(), "{json}");
 }
+
+#[test]
+fn utf8_copies_preserve_embedded_nuls_and_release_temporary_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("utf8.nrn");
+    std::fs::write(
+        &source,
+        r#"fn main
+    var bytes = utf8_encode("Я" + "\0🌿")
+    assert(len(bytes) == 7)
+    assert(utf8_error(bytes) == -1)
+    let original = utf8_decode(bytes)
+    buffer_set(bytes, 2, 255)
+    assert(utf8_error(bytes) == 2)
+    assert(original == "Я\0🌿")
+    print(len(original))
+    utf8_decode(bytes)
+"#,
+    )
+    .unwrap();
+    let out = run(&source);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(out.stdout, b"3\n");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("R013"));
+}

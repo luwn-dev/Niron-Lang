@@ -1,0 +1,19 @@
+# A typed file result without a sentinel string or an exception.
+pub enum ReadResult
+    Content(Text)
+    FileError(FileStatus)
+    InvalidUtf8(Int)
+
+pub fn read_text(path Text) returns ReadResult
+    var bytes = buffer()
+    let status = file_read(path, bytes)
+    if status != FileStatus.ok
+        return ReadResult.FileError(status)
+    let offset = utf8_error(bytes)
+    if offset >= 0
+        return ReadResult.InvalidUtf8(offset)
+    return ReadResult.Content(utf8_decode(bytes))
+
+pub fn write_text(path Text, text Text) returns FileStatus
+    var bytes = utf8_encode(text)
+    return file_write(path, bytes)

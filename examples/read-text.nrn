@@ -1,0 +1,14 @@
+import "text_io.nrn" as files
+
+fn main
+    if argc() != 1
+        print("expected one path")
+        return
+    match files.read_text(arg(0))
+        Content(text)
+            print(text)
+        FileError(status)
+            print(status)
+        InvalidUtf8(offset)
+            print("invalid UTF-8 at byte")
+            print(offset)

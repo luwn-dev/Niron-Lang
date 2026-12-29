@@ -88,3 +88,24 @@ with tempfile.TemporaryDirectory() as work:
     ):
         fixture.write_bytes(data)
         check([app], fixture)
+
+    # Validate raw inputs before tokenization and distinguish encoding from file errors.
+    reader = Path(work) / ("read-text.exe" if sys.platform == "win32" else "read-text")
+    subprocess.run([compiler, "build", root / "examples/read-text.nrn", "-o", reader], check=True)
+
+    def lines(program, path):
+        return subprocess.check_output([program, path], timeout=30)
+
+    fixture.unlink()
+    if lines(reader, fixture) != b"not_found\n":
+        raise ValueError("unexpected status for missing file")
+    for data in (b"", b"A\0B", b"a" * 255 + "🌿кошка".encode()):
+        fixture.write_bytes(data)
+        if lines(reader, fixture) != data + b"\n":
+            raise ValueError("UTF-8 text changed")
+    for damaged in (b"\x80", b"\xed\xa0\x80", b"\xc0\x80", b"\xf4\x90\x80\x80", b"\xf0\x90"):
+        fixture.write_bytes(b"a" * 255 + damaged)
+        if lines(reader, fixture) != b"invalid UTF-8 at byte\n255\n":
+            raise ValueError("incorrect invalid UTF-8 offset")
+        if lines(app, fixture) != b"invalid_utf8\n255\n":
+            raise ValueError("invalid input reached the scanner")

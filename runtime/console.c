@@ -161,22 +161,32 @@ static wchar_t **arguments;
 #else
 static char **arguments;
 
-// Unix argv entries are arbitrary bytes. Validate before creating Text.
-static int valid_argument(const unsigned char *p) {
-    while (*p) {
-        unsigned char first = *p++;
-        if (first < 0x80) continue;
-        if (first < 0xc2 || first > 0xf4) return 0;
-        if ((first == 0xe0 && *p < 0xa0) || (first == 0xed && *p >= 0xa0) ||
-            (first == 0xf0 && *p < 0x90) || (first == 0xf4 && *p >= 0x90)) return 0;
-        int remaining = first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
-        while (remaining--) {
-            if ((*p++ & 0xc0) != 0x80) return 0;
-        }
+#endif
+
+// Keep the pending sequence across buffer chunks, including partial file reads.
+typedef struct {
+    unsigned remaining;
+    unsigned char low;
+    unsigned char high;
+    int64_t start;
+} Utf8State;
+
+static int accept_utf8(Utf8State *state, unsigned char byte, int64_t offset) {
+    if (state->remaining) {
+        if (byte < state->low || byte > state->high) return 0;
+        state->low = 0x80;
+        state->high = 0xbf;
+        --state->remaining;
+        return 1;
     }
+    if (byte < 0x80) return 1;
+    state->start = offset;
+    if (byte < 0xc2 || byte > 0xf4) return 0;
+    state->remaining = byte < 0xe0 ? 1 : byte < 0xf0 ? 2 : 3;
+    state->low = byte == 0xe0 ? 0xa0 : byte == 0xf0 ? 0x90 : 0x80;
+    state->high = byte == 0xed ? 0x9f : byte == 0xf4 ? 0x8f : 0xbf;
     return 1;
 }
-#endif
 
 static _Noreturn void argument_error(void) {
     fputs("Niron runtime error [R012]: invalid argument index or encoding\n", stderr);
@@ -199,7 +209,11 @@ NironText *niron_arg(int64_t index) {
     --result->length; // The UTF-16 conversion included the terminator.
 #else
     const char *arg = arguments[index + 1];
-    if (!valid_argument((const unsigned char *)arg)) argument_error();
+    Utf8State state = {0};
+    for (int64_t i = 0; arg[i]; ++i) {
+        if (!accept_utf8(&state, (unsigned char)arg[i], i)) argument_error();
+    }
+    if (state.remaining) argument_error();
     NironText *result = new_text(strlen(arg));
     memcpy(result->bytes, arg, result->length);
 #endif
@@ -446,6 +460,37 @@ int64_t niron_buffer_length(const NironBuffer *buffer) {
     for (const NironBufferChunk *chunk = buffer->top; chunk; chunk = chunk->previous)
         count += (int64_t)chunk->used;
     return count;
+}
+
+int64_t niron_utf8_error(const NironBuffer *buffer) {
+    Utf8State state = {0};
+    int64_t offset = 0;
+    for (const NironBufferChunk *c = buffer->bottom; c; c = c->next) {
+        for (size_t i = 0; i < c->used; ++i) {
+            if (!accept_utf8(&state, c->bytes[i], offset++)) return state.start;
+        }
+    }
+    return state.remaining ? state.start : -1;
+}
+
+NironText *niron_utf8_decode(const NironBuffer *buffer) {
+    if (niron_utf8_error(buffer) >= 0) {
+        fputs("Niron runtime error [R013]: invalid UTF-8 in Buffer\n", stderr);
+        exit(1);
+    }
+    NironText *text = new_text((size_t)niron_buffer_length(buffer));
+    size_t offset = 0;
+    for (const NironBufferChunk *c = buffer->bottom; c; c = c->next) {
+        memcpy(text->bytes + offset, c->bytes, c->used);
+        offset += c->used;
+    }
+    return text;
+}
+
+NironBuffer *niron_utf8_encode(const NironText *text) {
+    NironBuffer *buffer = niron_buffer_new();
+    for (uint64_t i = 0; i < text->length; ++i) niron_buffer_push(buffer, text->bytes[i]);
+    return buffer;
 }
 
 void niron_buffer_drop(NironBuffer *buffer) {

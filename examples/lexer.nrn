@@ -128,4 +128,9 @@ fn main
     if status != FileStatus.ok
         print(status)
         return
+    let offset = utf8_error(bytes)
+    if offset >= 0
+        print("invalid_utf8")
+        print(offset)
+        return
     scan(bytes)

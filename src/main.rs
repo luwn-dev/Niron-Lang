@@ -33,7 +33,7 @@ const USAGE: &str = "Usage:
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
   build, run, test: [--backend cranelift|c] (C preview requires cc on Linux or Zig on Windows)
   Short commands: c (check), b (build), r (run), t (test), fmt (format)
-  niron help [tokens|emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  niron help [utf8_encode|utf8_decode|utf8_error|tokens|emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
@@ -716,6 +716,9 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                         "Use return (expression) for parentheses. bark(...) is a normal function call."
                     );
                 }
+                Some("utf8_encode" | "utf8_decode" | "utf8_error") => println!(
+                    "utf8_encode(text) creates a Buffer. utf8_error(bytes) returns -1 or the first invalid sequence offset. utf8_decode(bytes) copies valid UTF-8 to Text."
+                ),
                 Some("tokens") => println!(
                     "niron tokens file.nrn prints JSON with zero-based UTF-8 byte ranges. --nice-records writes binary byte/rank pairs instead."
                 ),

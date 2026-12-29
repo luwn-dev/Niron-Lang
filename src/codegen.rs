@@ -81,6 +81,9 @@ enum Runtime {
     ListSlice,
     BufferGet,
     BufferSet,
+    Utf8Encode,
+    Utf8Decode,
+    Utf8Error,
     ArgCount,
     Arg,
     TextSlice,
@@ -110,7 +113,7 @@ enum Runtime {
 }
 
 impl Runtime {
-    const ALL: [Self; 42] = [
+    const ALL: [Self; 45] = [
         Self::PrintInteger,
         Self::PrintBoolean,
         Self::PrintText,
@@ -127,6 +130,9 @@ impl Runtime {
         Self::ListSlice,
         Self::BufferGet,
         Self::BufferSet,
+        Self::Utf8Encode,
+        Self::Utf8Decode,
+        Self::Utf8Error,
         Self::ArgCount,
         Self::Arg,
         Self::TextSlice,
@@ -176,6 +182,9 @@ impl Runtime {
             Self::ListSlice => ("niron_list_slice", &[IntList, Integer, Integer], IntList),
             Self::BufferGet => ("niron_buffer_get", &[Buffer, Integer], Integer),
             Self::BufferSet => ("niron_buffer_set", &[Buffer, Integer, Integer], Void),
+            Self::Utf8Encode => ("niron_utf8_encode", &[Text], Buffer),
+            Self::Utf8Decode => ("niron_utf8_decode", &[Buffer], Text),
+            Self::Utf8Error => ("niron_utf8_error", &[Buffer], Integer),
             Self::ArgCount => ("niron_argc", &[], Integer),
             Self::Arg => ("niron_arg", &[Integer], Text),
             Self::TextSlice => ("niron_text_slice", &[Text, Integer, Integer], Text),
@@ -906,6 +915,20 @@ impl Generator<'_, '_> {
                 let byte = self.value(byte)?;
                 let routine = self.runtime[Runtime::BufferSet as usize];
                 return Ok(self.call(routine, &[owner, index, byte]));
+            }
+            Expr::Utf8Encode(text) => {
+                let text = self.value(text)?;
+                let buffer = self.runtime_value(Runtime::Utf8Encode, &[text]);
+                self.drop_temporary(Type::Text, text);
+                buffer
+            }
+            Expr::Utf8Decode(place) => {
+                let owner = self.place(*place);
+                self.runtime_value(Runtime::Utf8Decode, &[owner])
+            }
+            Expr::Utf8Error(place) => {
+                let owner = self.place(*place);
+                self.runtime_value(Runtime::Utf8Error, &[owner])
             }
             Expr::ArgCount => self.runtime_value(Runtime::ArgCount, &[]),
             Expr::Arg(index) => {
