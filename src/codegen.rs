@@ -20,29 +20,9 @@ use crate::hir::{
 };
 use crate::layout::{RecordLayout, Storage};
 use crate::syntax::{Operator, Type};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Target {
-    Windows,
-    Linux,
-}
+use crate::target::{Optimization, Target};
 
 impl Target {
-    pub fn host() -> Result<Self, String> {
-        match (std::env::consts::ARCH, std::env::consts::OS) {
-            ("x86_64", "windows") => Ok(Self::Windows),
-            ("x86_64", "linux") => Ok(Self::Linux),
-            _ => Err("the host target is unsupported; choose --target explicitly".into()),
-        }
-    }
-
-    pub fn executable(self) -> &'static str {
-        match self {
-            Self::Windows => "exe",
-            Self::Linux => "out",
-        }
-    }
-
     fn triple(self) -> &'static str {
         match self {
             Self::Windows => "x86_64-pc-windows-gnu",
@@ -213,14 +193,6 @@ impl Runtime {
             Self::FloatToInteger => ("niron_float_to_integer", &[Float64], Integer),
         }
     }
-}
-
-#[derive(Clone, Copy, Default)]
-pub enum Optimization {
-    #[default]
-    None,
-    Speed,
-    Size,
 }
 
 impl Optimization {

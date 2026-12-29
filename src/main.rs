@@ -1,5 +1,6 @@
 mod abi;
 mod behavior;
+#[cfg(feature = "cranelift")]
 mod codegen;
 mod diagnostic;
 mod emit_c;
@@ -8,6 +9,7 @@ mod layout;
 mod semantics;
 mod source;
 mod syntax;
+mod target;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -15,9 +17,9 @@ use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use codegen::{Optimization, Target};
 use diagnostic::Diagnostic;
 use syntax::AliasStyle;
+use target::{Optimization, Target};
 
 const USAGE: &str = "Usage:
   niron check <file.niron|file.nrn> [--source <file>]... [--json]
@@ -48,9 +50,15 @@ enum Action {
 
 #[derive(Clone, Copy)]
 enum Backend {
+    #[cfg(feature = "cranelift")]
     Cranelift,
     C,
 }
+
+#[cfg(feature = "cranelift")]
+const DEFAULT_BACKEND: Backend = Backend::Cranelift;
+#[cfg(not(feature = "cranelift"))]
+const DEFAULT_BACKEND: Backend = Backend::C;
 
 struct Options {
     backend: Backend,
@@ -114,7 +122,10 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
             {
                 backend = Some(match arguments.next().as_deref().and_then(OsStr::to_str) {
                     Some("c") => Backend::C,
+                    #[cfg(feature = "cranelift")]
                     Some("cranelift") => Backend::Cranelift,
+                    #[cfg(not(feature = "cranelift"))]
+                    Some("cranelift") => return Err("built without Cranelift support".into()),
                     _ => return Err("expected --backend cranelift|c".into()),
                 });
             }
@@ -175,7 +186,7 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
         }
     }
     Ok(Options {
-        backend: backend.unwrap_or(Backend::Cranelift),
+        backend: backend.unwrap_or(DEFAULT_BACKEND),
         action,
         source: source.ok_or("expected a source file")?,
         additional_sources,
@@ -267,6 +278,7 @@ fn link(
             };
             source_linker(target, directory, &unit, &executable, level)?
         }
+        #[cfg(feature = "cranelift")]
         Backend::Cranelift => {
             let object = directory.join("program.o");
             let bytes = codegen::object(program, entry, target, optimization)
@@ -296,6 +308,7 @@ fn link(
     Ok(executable)
 }
 
+#[cfg(feature = "cranelift")]
 fn portable_linker(
     toolchain: &Path,
     object: &Path,
@@ -829,7 +842,11 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                     println!("Bounds evaluate once. The index is immutable and local to the loop.");
                     println!("break exits and continue advances the innermost loop.");
                 }
-                None if topic.is_none() => print!("Niron {}\n{USAGE}", env!("CARGO_PKG_VERSION")),
+                None if topic.is_none() => {
+                    print!("Niron {}\n{USAGE}", env!("CARGO_PKG_VERSION"));
+                    #[cfg(not(feature = "cranelift"))]
+                    println!("C-only build: scalar programs only. Cranelift is unavailable.");
+                }
                 _ => return Err("unknown help topic".into()),
             }
             return Ok(0);

@@ -2,9 +2,9 @@
 
 use serde_json::{Value, json};
 
-use crate::codegen::Target;
 use crate::hir::{FunctionBody, Program};
 use crate::syntax::Type;
+use crate::target::Target;
 
 fn c_type(ty: Type) -> &'static str {
     match ty {

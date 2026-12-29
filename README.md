@@ -21,6 +21,8 @@
 
 Use `buffer_slice` and `list_slice` for independent copies. Try `niron run examples/scalars.nrn --backend c`. [C preview support and limitations](docs/releases/0.2.6.md#english).
 
+Build without Cranelift using `cargo build --locked --no-default-features --target-dir target/c-only`. Type checking and formatting cover the full language. Executable generation is limited to the C subset. This compiler build still needs Rust. CI covers the [UTF-8 reader](examples/read-text.nrn) and [token export](docs/choices.en.md#token-records).
+
 **New in 0.2.5** · `buffer_get`, `buffer_set`, `text_byte`, `text_slice`, program arguments, [wildcard match and NiCE commands](docs/choices.en.md#nice).
 
 Try the [lexer prototype written in Niron](examples/lexer.nrn) from the repository root with `niron run examples/lexer.nrn --args examples/choices.nrn`. `argc()` excludes the executable path and `arg(0)` returns the first argument.

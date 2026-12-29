@@ -34,6 +34,8 @@
 
 Срезы `buffer_slice` и `list_slice` создают независимые копии. Попробуйте `niron run examples/scalars.nrn --backend c`. [Возможности и ограничения генератора C](docs/releases/0.2.6.md#русский).
 
+Для сборки без Cranelift выполните `cargo build --locked --no-default-features --target-dir target/c-only`. Проверка типов и форматирование работают со всем языком. Генерация исполняемых файлов ограничена подмножеством C. Сборка компилятора по-прежнему требует Rust. [Пример чтения UTF-8](examples/read-text.nrn) и [экспорт токенов](docs/choices.ru.md#разметка-токенов) проверяются в CI.
+
 **Новое в 0.2.5** · `buffer_get`, `buffer_set`, `text_byte`, `text_slice`, аргументы программы, [ветка `_` в match и команды NiCE](docs/choices.ru.md#nice).
 
 Попробуйте [прототип лексера на Niron](examples/lexer.nrn) из корня репозитория командой `niron run examples/lexer.nrn --args examples/choices.nrn`. Функция `argc()` считает аргументы без пути к программе, `arg(0)` возвращает первый аргумент.

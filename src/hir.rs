@@ -22,6 +22,7 @@ pub struct TestCase {
 
 pub struct Function {
     pub parameters: Vec<Type>,
+    #[cfg_attr(not(feature = "cranelift"), allow(dead_code))]
     pub borrowed_parameters: Vec<LocalId>,
     pub result: Type,
     pub locals: Vec<Type>,
@@ -39,6 +40,7 @@ pub struct Block {
     pub returns: bool,
 }
 
+#[cfg_attr(not(feature = "cranelift"), allow(dead_code))]
 pub enum Statement {
     Match {
         local: LocalId,
@@ -83,6 +85,7 @@ pub struct Place {
     pub ty: Type,
 }
 
+#[cfg_attr(not(feature = "cranelift"), allow(dead_code))]
 pub enum Expr {
     Integer(i64),
     Float(f64),

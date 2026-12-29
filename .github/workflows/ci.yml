@@ -45,6 +45,19 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Verify the scalar compiler without Cranelift
+        if: runner.os == 'Linux'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/niron-c-only
+        run: |
+          set -euo pipefail
+          cargo tree --locked --no-default-features --prefix none > "$RUNNER_TEMP/c-only-deps"
+          cat "$RUNNER_TEMP/c-only-deps"
+          if grep -Eq '^(cranelift-|target-lexicon )' "$RUNNER_TEMP/c-only-deps"; then exit 1; fi
+          cargo test --locked --no-default-features
+          "$CARGO_TARGET_DIR/debug/niron" check examples/lexer.nrn
+          "$CARGO_TARGET_DIR/debug/niron" emit c examples/scalars.nrn > "$RUNNER_TEMP/scalars.c"
+          target/debug/niron emit c examples/scalars.nrn | cmp - "$RUNNER_TEMP/scalars.c"
       - name: Compare C and Cranelift executables on Linux
         if: runner.os == 'Linux'
         run: python3 scripts/check-emit-c.py target/debug/niron
