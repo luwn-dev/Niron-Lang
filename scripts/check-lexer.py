@@ -89,6 +89,10 @@ with tempfile.TemporaryDirectory() as work:
         fixture.write_bytes(data)
         check([app], fixture)
 
+    if "--scanner-only" in sys.argv:
+        print("Scanner matched the Rust and Python token streams")
+        sys.exit(0)
+
     # Validate raw inputs before tokenization and distinguish encoding from file errors.
     reader = Path(work) / ("read-text.exe" if sys.platform == "win32" else "read-text")
     subprocess.run([compiler, "build", root / "examples/read-text.nrn", "-o", reader], check=True)

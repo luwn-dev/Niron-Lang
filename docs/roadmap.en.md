@@ -12,7 +12,7 @@ In 0.2.5 the [lexer experiment](../examples/lexer.nrn) reads a file supplied on 
 
 The 0.2.6 development tree adds collection slices and [experimental C generation](releases/0.2.6.md#english) for Int and Bool. Wider type coverage, layout and resource tests and NironCC compatibility remain open.
 
-The C-only profile has three direct Rust dependencies, serde, serde_json and tempfile. CI checks the dependency tree and compares emitted C against the full build. Both profiles share the type checker. Next, implement resources and text in the C backend so it can build the Niron lexer.
+The C-only profile has three direct Rust dependencies, serde, serde_json and tempfile. CI checks the dependency tree and compares emitted C against the full build. Both profiles share the type checker. The C backend supports text and collections. Build the Niron scanner without Cranelift and compare its output with the production lexer. Aggregates and match are next.
 
 ## Milestones
 

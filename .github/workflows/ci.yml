@@ -45,7 +45,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - name: Verify the scalar compiler without Cranelift
+      - name: Build and run the Niron scanner without Cranelift
         if: runner.os == 'Linux'
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/niron-c-only
@@ -55,7 +55,7 @@ jobs:
           cat "$RUNNER_TEMP/c-only-deps"
           if grep -Eq '^(cranelift-|target-lexicon )' "$RUNNER_TEMP/c-only-deps"; then exit 1; fi
           cargo test --locked --no-default-features
-          "$CARGO_TARGET_DIR/debug/niron" check examples/lexer.nrn
+          python3 scripts/check-lexer.py "$CARGO_TARGET_DIR/debug/niron" --scanner-only
           "$CARGO_TARGET_DIR/debug/niron" emit c examples/scalars.nrn > "$RUNNER_TEMP/scalars.c"
           target/debug/niron emit c examples/scalars.nrn | cmp - "$RUNNER_TEMP/scalars.c"
       - name: Compare C and Cranelift executables on Linux
@@ -106,6 +106,13 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           printf '#!/bin/sh\nexec cc -fsanitize=address,undefined -fno-omit-frame-pointer "$@"\n' > "$tmp/cc"
           chmod +x "$tmp/cc"
+          for example in lexer ownership loops borrow; do
+            target/debug/niron emit c "examples/$example.nrn" > "$tmp/$example.c"
+            "$tmp/cc" -std=c11 -O1 -no-pie "$tmp/$example.c" runtime/console.c -o "$tmp/$example-c"
+            ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$tmp/$example-c" examples/lexer.nrn > "$tmp/actual"
+            target/debug/niron run "examples/$example.nrn" --args examples/lexer.nrn > "$tmp/reference"
+            diff -u "$tmp/reference" "$tmp/actual"
+          done
           for example in buffers ownership core borrow loops records nested-records text-records module-records owned-records field-borrows; do
             CC="$tmp/cc" cargo run --locked -- build "examples/$example.nrn" -o "$tmp/$example"
             ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$tmp/$example" > "$tmp/actual"

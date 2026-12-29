@@ -73,7 +73,26 @@ fn main
     for line in ("print(9223372036854775807 + 1)", "print(1 / 0)", "assert(false)"):
         src.write_text(f"fn main\n    {line}\n", encoding="utf-8")
         compare(work, src, (1, b""))
-    for line in ('print("unsupported")', "var data = buffer()", "print(1.25)"):
+    compare(work, root / "examples/ownership.nrn", (0, b"42\n21\n42\n"))
+    compare(work, root / "examples/loops.nrn", (0, b"8\n4\n"))
+    compare(work, root / "examples/borrow.nrn", (0, b"42\n"))
+    src.write_text(r'''fn greeting(name Text) returns Text
+    return "Hi " + name
+
+fn main
+    var items = int_list()
+    push(items, 42)
+    var copy = list_slice(items, 0, 1)
+    list_set(items, 0, 0)
+    print(pop(copy))
+    var bytes = utf8_encode(greeting("🌿"))
+    var part = buffer_slice(bytes, 3, 7)
+    print(utf8_decode(part))
+    print(text_slice("Я\0BC", 2, 5))
+    print("first" + "!" != "second")
+''', encoding="utf-8")
+    compare(work, src, (0, "42\n🌿\n\0BC\ntrue\n".encode()))
+    for line in ("print(1.25)", "print(to_float64(42))"):
         src.write_text(f"fn main\n    {line}\n", encoding="utf-8")
         status, out, err = observe(compiler, "emit", "c", src)
         if status != 2 or out or b"C preview" not in err:

@@ -12,7 +12,7 @@
 #include <shellapi.h>
 #endif
 
-typedef struct {
+typedef struct NironText {
     uint64_t references;
     uint64_t length;
     unsigned char bytes[];
@@ -143,6 +143,12 @@ static NironText *new_text(size_t length) {
     return text;
 }
 
+NironText *niron_literal(const unsigned char *bytes, uint64_t length) {
+    NironText *result = new_text((size_t)length);
+    memcpy(result->bytes, bytes, result->length);
+    return result;
+}
+
 NironText *niron_text_slice(const NironText *text, int64_t start, int64_t end) {
     if (start < 0 || end < start || (uint64_t)end > text->length) byte_index_error();
     if (((uint64_t)start < text->length && (text->bytes[start] & 0xc0) == 0x80) ||
@@ -265,7 +271,7 @@ void niron_assert(int64_t condition) {
     exit(1);
 }
 
-typedef struct {
+typedef struct NironIntList {
     size_t length;
     size_t capacity;
     int64_t *values;
@@ -345,7 +351,7 @@ typedef struct NironBufferChunk {
     unsigned char bytes[256];
 } NironBufferChunk;
 
-typedef struct {
+typedef struct NironBuffer {
     NironBufferChunk *top;
     NironBufferChunk *bottom;
     NironBufferChunk *cursor;

@@ -27,7 +27,7 @@ const USAGE: &str = "Usage:
   niron test <file.niron|file.nrn> [--source <file>]... [--filter <name>] [--against <report.json>] [--json] [--library <file>]...
   niron nice pack|unpack|verify (binary stdin/stdout, requires niron-nice)
   niron tokens <file> [--nice-records]
-  niron emit c <file.niron|file.nrn> [--source <file>]... (experimental scalar subset)
+  niron emit c <file.niron|file.nrn> [--source <file>]... (experimental C backend)
   niron abi <file.niron|file.nrn> [--source <file>]... [--target windows-x64|linux-x64]
   niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]... [--args ...]
   niron launch <file.niron|file.nrn> (pause in an interactive console)
@@ -736,7 +736,7 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                     "niron tokens file.nrn prints JSON with zero-based UTF-8 byte ranges. --nice-records writes binary byte/rank pairs instead."
                 ),
                 Some("emit") => println!(
-                    "niron emit c main.nrn > main.c emits experimental C for Int and Bool. Compile with runtime/console.c from the same package."
+                    "niron emit c main.nrn > main.c emits C for scalars, text, collections and files. Compile with runtime/console.c from the same package."
                 ),
                 Some("buffer_slice" | "list_slice") => println!(
                     "buffer_slice(bytes, start, end) and list_slice(items, start, end) copy a checked range into a new owner. End is exclusive."
@@ -845,7 +845,7 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                 None if topic.is_none() => {
                     print!("Niron {}\n{USAGE}", env!("CARGO_PKG_VERSION"));
                     #[cfg(not(feature = "cranelift"))]
-                    println!("C-only build: scalar programs only. Cranelift is unavailable.");
+                    println!("C-only build. Cranelift is unavailable.");
                 }
                 _ => return Err("unknown help topic".into()),
             }
