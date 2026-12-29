@@ -407,17 +407,17 @@ impl Generator<'_, '_> {
                     };
                     let join = arms
                         .iter()
-                        .any(|a| !a.returns)
+                        .any(|(_, arm)| !arm.returns)
                         .then(|| self.builder.create_block());
                     let targets: Vec<_> =
                         arms.iter().map(|_| self.builder.create_block()).collect();
-                    // Exhaustiveness makes the final variant the default destination.
+                    // The last arm is either a wildcard or the only remaining variant.
                     let mut switch = cranelift_frontend::Switch::new();
-                    for (index, target) in targets.iter().enumerate().take(targets.len() - 1) {
-                        switch.set_entry(index as u128, *target);
+                    for ((tag, _), target) in arms.iter().zip(&targets).take(arms.len() - 1) {
+                        switch.set_entry(*tag as u128, *target);
                     }
                     switch.emit(&mut self.builder, tag, *targets.last().unwrap());
-                    for (arm, target) in arms.iter().zip(targets) {
+                    for ((_, arm), target) in arms.iter().zip(targets) {
                         self.builder.switch_to_block(target);
                         self.block(arm)?;
                         if !arm.returns {

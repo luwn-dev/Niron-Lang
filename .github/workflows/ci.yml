@@ -39,6 +39,19 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Fetch pinned Niron-NiCE sources
+        if: runner.os == 'Linux'
+        uses: actions/checkout@v4
+        with:
+          repository: luwn-dev/Niron-NiCE
+          ref: 34287eaab52c0f1cabd394115ae3820b9b764bb3
+          path: target/nice-src
+          persist-credentials: false
+      - name: Cross-check native sensor records with NiCE
+        if: runner.os == 'Linux'
+        run: |
+          cc -std=c99 -O2 -Itarget/nice-src/include target/nice-src/src/{cli,niron_nice,niron_nice_exact}.c -o target/niron-nice
+          python3 scripts/check-nice.py target/debug/niron target/niron-nice
       - name: Check generated buffer cleanup with sanitizers
         if: runner.os == 'Linux'
         shell: bash

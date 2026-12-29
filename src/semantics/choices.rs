@@ -65,13 +65,32 @@ impl<'a> Checker<'a> {
                 ));
             }
         };
-        let mut ordered = vec![None; variants.len()];
+        let mut seen = vec![None; variants.len()];
+        let mut patterns = Vec::with_capacity(arms.len());
         let tags: HashMap<_, _> = variants
             .iter()
             .enumerate()
             .map(|(tag, (name, _, _))| (*name, tag))
             .collect();
-        for arm in arms {
+        for (index, arm) in arms.iter().enumerate() {
+            // Preserve explicit variants named "_" in existing programs.
+            if arm.name == "_" && !tags.contains_key("_") {
+                if index + 1 != arms.len() || arm.binding.is_some() {
+                    return Err(Diagnostic::new(
+                        "E122",
+                        arm.span,
+                        "the wildcard must be last and cannot bind a payload",
+                    ));
+                }
+                let Some(tag) = seen.iter().position(Option::is_none) else {
+                    return Err(Diagnostic::new("E122", arm.span, "unreachable wildcard"));
+                };
+                // One representative tag for the default block, regardless of
+                // how many variants it covers. No payload is read.
+                patterns.push((tag, Type::Void, 0, arm));
+                seen.fill(Some(arm.span));
+                break;
+            }
             let Some(&tag) = tags.get(arm.name.as_str()) else {
                 return Err(Diagnostic::new(
                     "E122",
@@ -79,14 +98,24 @@ impl<'a> Checker<'a> {
                     format!("unknown variant '{}'", arm.name),
                 ));
             };
-            if let Some(previous) = ordered[tag].replace(arm) {
+            if let Some(previous) = seen[tag].replace(arm.span) {
                 return Err(Diagnostic::new(
                     "E122",
                     arm.span,
                     format!("duplicate arm '{}'", arm.name),
                 )
-                .related(previous.span));
+                .related(previous));
             }
+            let (_, ty, offset) = variants[tag];
+            patterns.push((tag, ty, offset, arm));
+        }
+        if let Some(tag) = seen.iter().position(Option::is_none) {
+            let name = variants[tag].0;
+            return Err(Diagnostic::new(
+                "E122",
+                source.span,
+                format!("missing match arm '{name}'"),
+            ));
         }
         // Keep the scrutinee alive until the selected arm exits, even when
         // evaluating it moved an owner or the arm reassigns the original.
@@ -97,10 +126,8 @@ impl<'a> Checker<'a> {
         let mut joined = vec![None; incoming.len()];
         let mut returns = true;
         let mut blocks = Vec::new();
-        for ((name, ty, offset), arm) in variants.into_iter().zip(ordered) {
-            let arm = arm.ok_or_else(|| {
-                Diagnostic::new("E122", source.span, format!("missing match arm '{name}'"))
-            })?;
+        for (tag, ty, offset, arm) in patterns {
+            let name = &arm.name;
             self.moved[..incoming.len()].copy_from_slice(&incoming);
             self.scopes.push(HashMap::new());
             let init = match (&arm.binding, ty) {
@@ -143,7 +170,7 @@ impl<'a> Checker<'a> {
                     *state = (*state).or(*arm_state);
                 }
             }
-            blocks.push(block);
+            blocks.push((tag, block));
         }
         self.moved[..incoming.len()].copy_from_slice(if returns { &incoming } else { &joined });
         Ok((

@@ -17,6 +17,8 @@
 
 **Release notes** [v0.2.4](docs/releases/0.2.4.md)
 
+**In main, after 0.2.4** · [Wildcard match and NiCE archives](docs/choices.en.md#nice)
+
 **New in 0.2.4** · [Enums, exhaustive match and command shortcuts](docs/choices.en.md) · [Try the example](examples/choices.nrn) with `niron r examples/choices.nrn` with Niron 0.2.4.
 
 > [!NOTE]

@@ -30,6 +30,8 @@
 
 **Заметки к выпуску** [v0.2.4](docs/releases/0.2.4.md)
 
+**В main после 0.2.4** · [Ветка _ в match и архивы NiCE](docs/choices.ru.md#nice)
+
 **Новое в 0.2.4** · [Перечисления, проверка всех веток match и сокращения команд](docs/choices.ru.md) · Запустите [пример](examples/choices.nrn) командой `niron r examples/choices.nrn`.
 
 > [!NOTE]

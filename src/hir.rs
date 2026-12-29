@@ -43,7 +43,8 @@ pub enum Statement {
     Match {
         local: LocalId,
         value: Expression,
-        arms: Vec<Block>,
+        // Source order. The final block handles every remaining tag.
+        arms: Vec<(usize, Block)>,
     },
     Store(LocalId, Expression),
     StoreField(LocalId, u64, Expression),

@@ -22,13 +22,14 @@ const USAGE: &str = "Usage:
   niron check <file.niron|file.nrn> [--source <file>]... [--json]
   niron build <file.niron|file.nrn> [--source <file>]... [-o <file>] [--target windows-x64|linux-x64] [--opt none|speed|size] [--library <file>]...
   niron test <file.niron|file.nrn> [--source <file>]... [--filter <name>] [--against <report.json>] [--json] [--library <file>]...
+  niron nice pack|unpack|verify (binary stdin/stdout, requires niron-nice)
   niron abi <file.niron|file.nrn> [--source <file>]... [--target windows-x64|linux-x64]
   niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]...
   niron launch <file.niron|file.nrn> (pause in an interactive console)
   niron <file.niron|file.nrn> (same as launch)
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
   Short commands: c (check), b (build), r (run), t (test), fmt (format)
-  niron help [aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  niron help [nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
@@ -561,6 +562,24 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
     }
     let command = command.as_deref().and_then(OsStr::to_str);
     let action = match command {
+        Some("nice") => {
+            let argument = arguments.next();
+            let mode = argument.as_deref().and_then(OsStr::to_str);
+            let Some(mode @ ("pack" | "unpack" | "verify")) = mode else {
+                return Err("expected niron nice pack|unpack|verify".into());
+            };
+            if arguments.next().is_some() {
+                return Err("niron nice reads stdin and writes stdout".into());
+            }
+            let tool = std::env::var_os("NIRON_NICE").unwrap_or_else(|| "niron-nice".into());
+            let status = Command::new(tool).arg(mode).status().map_err(|error| {
+                format!("cannot start niron-nice: {error}. Install Niron-NiCE or set NIRON_NICE")
+            })?;
+            return Ok(status
+                .code()
+                .and_then(|code| u8::try_from(code).ok())
+                .unwrap_or(3));
+        }
         Some("abi") => Action::Abi,
         Some("check" | "c") => Action::Check,
         Some("build" | "b") => Action::Build,
@@ -598,10 +617,13 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                         "Use return (expression) for parentheses. bark(...) is a normal function call."
                     );
                 }
+                Some("nice") => println!(
+                    "niron nice pack|unpack|verify uses niron-nice on PATH or NIRON_NICE. Pack reads byte pairs (value, rank 0..20). Use binary stdin/stdout."
+                ),
                 Some("enum" | "match") => {
                     println!("enum Choice declares indented variants such as Some(Int) and None.");
                     println!(
-                        "Construct Choice.Some(42) or Choice.None. Use match value with one arm per variant, e.g. Some(n) and None. Each arm has an indented body."
+                        "Construct Choice.Some(42) or Choice.None. Use match value with one arm per variant, e.g. Some(n) and None. A final _ covers remaining variants without binding a payload."
                     );
                 }
                 Some("struct") => println!(

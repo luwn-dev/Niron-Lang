@@ -1,0 +1,17 @@
+# Run in a scratch directory. Replaces samples.bin with (value, sensor) pairs.
+fn sample(records borrow Buffer, value Int, sensor Int)
+    push(records, value)
+    push(records, sensor)
+
+fn main
+    var records = buffer()
+    for i from 0 to 1024
+        if i % 64 == 0
+            sample(records, i % 256, 20)
+        else
+            sample(records, i % 256, 0)
+    match file_write("samples.bin", records)
+        ok
+            print("saved")
+        _
+            print("write failed")

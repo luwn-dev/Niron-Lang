@@ -2117,6 +2117,68 @@ fn main
 }
 
 #[test]
+fn wildcard_dispatch_handles_sparse_tags_and_ignored_payloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("wildcard.nrn");
+    std::fs::write(
+        &source,
+        r#"enum Event
+    Empty
+    Data(Text)
+    Error(Text)
+    End
+
+fn label(event Event) returns Text
+    match event
+        End
+            return "end"
+        Data(message)
+            return message
+        _
+            return "other"
+
+fn main
+    print(label(Event.Empty))
+    print(label(Event.Data("a" + "b")))
+    print(label(Event.Error("lost" + "!")))
+    print(label(Event.End))
+    match FileStatus.io_error
+        ok
+            print(0)
+        _
+            print(1)
+    match Event.Empty
+        _
+            print(2)
+"#,
+    )
+    .unwrap();
+    let out = run(&source);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"other\nab\nother\nend\n1\n2\n");
+}
+
+#[test]
+fn nice_rejects_bad_arguments_and_reports_missing_codec() {
+    let dir = tempfile::tempdir().unwrap();
+    for mode in ["pack", "unpack", "verify"] {
+        let out = compiler()
+            .args(["nice", mode])
+            .env("NIRON_NICE", dir.path().join("absent"))
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("NIRON_NICE"));
+    }
+    let invalid = ["nice", "nice run", "nice pack x"];
+    for args in invalid {
+        let out = compiler().args(args.split_whitespace()).output().unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("cannot start"));
+    }
+}
+
+#[test]
 fn invalid_choices_and_moves_have_source_diagnostics() {
     for (body, code, line) in [
         (
@@ -2143,6 +2205,22 @@ fn invalid_choices_and_moves_have_source_diagnostics() {
             "match Opt.None\n        Some\n            return\n        None\n            return",
             "E122",
             6,
+        ),
+        ("match Opt.None\n        _(v)\n            return", "E122", 6),
+        (
+            "match Opt.None\n        _\n            return\n        None\n            return",
+            "E122",
+            6,
+        ),
+        (
+            "match Opt.None\n        None\n            return\n        Some(x)\n            return\n        _\n            return",
+            "E122",
+            10,
+        ),
+        (
+            "var b = buffer()\n    match Opt.None\n        None\n            print(1)\n        _\n            var copy = move b\n    print(len(b))",
+            "E116",
+            11,
         ),
         ("let n = Opt.Some(true)", "E103", 5),
         ("let n = Opt.Some", "E104", 5),

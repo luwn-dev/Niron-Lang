@@ -21,7 +21,7 @@ Construct a value with `Reply.Found("hello")` or `Reply.Missing`. Each variant c
 
 A match statement evaluates its input once. List every variant exactly once in any order. An arm takes an immutable local binding when the variant carries a value. The binding ends with the arm. There is no fallthrough. Only arms that reach the next statement affect which owners can still be used. Returning from every arm satisfies the function return check. E122 covers invalid variants, missing or duplicate arms and direct payload access. FileStatus accepts the same syntax with ok, not_found, permission_denied, invalid_path and io_error.
 
-Payloads can be scalars, FileStatus, Text, or copyable structs and enums. The compiler rejects recursive inline types and direct or nested unique owners such as Buffer and IntList. Move-aware patterns, generic Result and Option, catch-all arms and match expressions remain future work.
+Payloads can be scalars, FileStatus, Text, or copyable structs and enums. The compiler rejects recursive inline types and direct or nested unique owners such as Buffer and IntList. Move-aware patterns, generic Result and Option and match expressions remain future work.
 
 The ABI inventory marks these internal layouts with `is_enum: true` in records. The eight-byte tag at offset zero uses declaration order starting at zero. Each variant has a separate slot described by fields. Unit variants have size zero. Inactive slots are zeroed, and retaining or releasing an inactive Text handle does nothing. This representation trades space for straightforward cleanup and is private to the compiler. Passing aggregates to C remains unsupported.
 
@@ -36,3 +36,20 @@ Run `niron help aliases` to see the list. The short CLI commands c, b, r, t and 
 ## Scope of the language
 
 Niron Lang targets general applications with Cranelift, dynamic allocation and growable collections. The separate [Niron-SDO](https://github.com/luwn-dev/Niron-SDO) project inspired the spelling bark. A future optional analysis could check allocation budgets for selected functions. No such mode is implemented. An allocation inside a loop, an unknown external call or recursion would need an explicit bound before any guarantee could be made.
+
+## NiCE
+
+Available in main after 0.2.4. A final `_` arm handles all remaining variants without binding their values. It must cover at least one variant. An existing variant literally named `_` keeps its ordinary meaning.
+
+The [sensor example](../examples/nice.nrn) writes 1,024 byte pairs. The first byte is a reading and the second is a sensor ID (0–20). The optional [Niron-NiCE](https://github.com/luwn-dev/Niron-NiCE) codec packs these records using Genesis A0/A2 frames. Install `niron-nice` on PATH or set `NIRON_NICE` to its executable path. Use a scratch directory and a binary-safe shell (cmd.exe on Windows). The commands overwrite the named outputs.
+
+```sh
+niron run /path/to/examples/nice.nrn
+niron nice pack < samples.bin > samples.nice
+niron nice verify < samples.nice
+niron nice unpack < samples.nice > restored.bin
+```
+
+Check each exit code before using the output. A failed operation may leave partial data. NiCE expects structured records, not arbitrary files.
+
+On Linux x86-64, run `sh scripts/check-nironcc.sh` with `NIRON`, `NIRON_CC` and `NIRON_NICE` set to absolute executable paths. [NironCC](https://github.com/luwn-dev/Niron-CC) generates a rank function in an ELF object. A small host C adapter widens its result for Niron. The Niron program checks every rank and writes 21,846 records, crossing the first NiCE frame boundary. The script compares the unpacked bytes with the original.
