@@ -1,6 +1,6 @@
 //! Backend-independent storage and record layouts for the supported x64 targets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
@@ -179,6 +179,7 @@ fn record_layout(
 pub struct RecordNames<'a> {
     pub ordered: Vec<&'a Record>,
     names: Vec<BTreeMap<&'a str, usize>>,
+    instances: Vec<BTreeMap<&'a str, usize>>,
     imports: &'a [Imports],
     explicit_count: usize,
 }
@@ -189,7 +190,12 @@ impl<'a> RecordNames<'a> {
         imports: &'a [Imports],
         explicit_count: usize,
     ) -> Result<Self, Diagnostic> {
-        let mut ordered = records.to_vec();
+        // Generic arguments may refer to a module alias local to this file.
+        // Resolve innermost instances first, after registering nominal records.
+        let (mut instances, mut ordered): (Vec<_>, Vec<_>) = records
+            .iter()
+            .copied()
+            .partition(|record| record.name.contains('('));
         ordered.sort_by(|left, right| {
             left.name
                 .cmp(&right.name)
@@ -198,6 +204,7 @@ impl<'a> RecordNames<'a> {
         let mut catalog = Self {
             ordered,
             names: vec![BTreeMap::new(); imports.len()],
+            instances: vec![BTreeMap::new(); imports.len()],
             imports,
             explicit_count,
         };
@@ -219,6 +226,21 @@ impl<'a> RecordNames<'a> {
                 .related(catalog.ordered[previous].span));
             }
         }
+        instances.sort_by_key(|r| r.name.matches('(').count());
+        let mut ids = HashMap::new();
+        for record in instances {
+            let file = record.span.file;
+            let first = catalog.resolve(file, &record.fields[0].ty)?;
+            let second = catalog.resolve(file, &record.fields[1].ty)?;
+            // Only Option has a void second payload. Resolve nominal IDs before
+            // interning, so aliases share a type but unrelated records never do.
+            let id = *ids.entry((first, second)).or_insert_with(|| {
+                let id = catalog.ordered.len();
+                catalog.ordered.push(record);
+                id
+            });
+            catalog.instances[file].insert(record.name.as_str(), id);
+        }
         Ok(catalog)
     }
 
@@ -227,6 +249,9 @@ impl<'a> RecordNames<'a> {
     }
 
     pub fn local(&self, file: usize, name: &str) -> Option<usize> {
+        if name.contains('(') {
+            return self.instances[file].get(name).copied();
+        }
         self.names[self.scope(file)].get(name).copied()
     }
 
@@ -277,6 +302,13 @@ impl<'a> RecordNames<'a> {
         if let Type::Record(id) = ty
             && !self.ordered[id].public
         {
+            let record = self.ordered[id];
+            if record.name.contains('(') {
+                for field in &record.fields {
+                    self.check_public_type(self.resolve(record.span.file, &field.ty)?, span)?;
+                }
+                return Ok(());
+            }
             return Err(Diagnostic::new(
                 "E115",
                 span,

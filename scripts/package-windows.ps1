@@ -53,6 +53,7 @@ try {
     Copy-Item examples/*.niron, examples/*.nrn $examples
     Copy-Item scripts/Niron-Check.cmd, scripts/Niron-Associate.cmd, README.md, README.ru.md $bundle
     Copy-Item docs (Join-Path $bundle 'docs') -Recurse
+    Copy-Item std (Join-Path $bundle "std") -Recurse
     Copy-Item LICENSE, LICENSE.ru.md, LICENSING.md, COPYRIGHT, NOTICE, AUTHORS.md, THIRD-PARTY.md, GOVERNANCE.md, CONTRIBUTING.md, CONTRIBUTING.ru.md, SECURITY.md, PRIVACY.md, CITATION.cff $bundle
     # Windows is case-insensitive: LICENSES in source and licenses in the ZIP share a directory name.
     Copy-Item LICENSES/*.txt $licenses

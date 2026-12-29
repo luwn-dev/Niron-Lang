@@ -1,6 +1,6 @@
 use crate::diagnostic::Span;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     Integer,
     Boolean,
@@ -122,11 +122,18 @@ pub struct Function {
     pub body: Option<Vec<Statement>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Own,
+    Borrow,
+    View,
+}
+
 pub struct Parameter {
     pub name: String,
     pub span: Span,
     pub ty: TypeRef,
-    pub borrowed: bool,
+    pub mode: Mode,
 }
 
 pub struct Arm {

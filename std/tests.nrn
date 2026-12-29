@@ -1,0 +1,162 @@
+import "int_map.nrn" as dict
+import "byte_arena.nrn" as arena
+
+test map_insert_update_remove
+    var m = dict.create()
+    match dict.get(m, 0)
+        Missing
+            assert(true)
+        _
+            assert(false)
+    for i from 0 to 129
+        match dict.put(m, 64 - i, i)
+            Inserted
+                assert(true)
+            _
+                assert(false)
+    for i from 0 to 129
+        match dict.get(m, 64 - i)
+            Found(value)
+                assert(value == i)
+            _
+                assert(false)
+    match dict.put(m, 0, -42)
+        Replaced(old)
+            assert(old == 64)
+        _
+            assert(false)
+    match dict.remove(m, 0)
+        Found(value)
+            assert(value == -42)
+        _
+            assert(false)
+    match dict.remove(m, 0)
+        Missing
+            assert(true)
+        _
+            assert(false)
+    match dict.get(m, 1)
+        Found(value)
+            assert(value == 63)
+        _
+            assert(false)
+    assert(len(m.pairs) == 256)
+
+test map_extremes
+    var m = dict.create()
+    let high = 9223372036854775807
+    let low = -9223372036854775807 - 1
+    dict.put(m, low, high)
+    dict.put(m, high, low)
+    match dict.remove(m, low)
+        Found(value)
+            assert(value == high)
+        _
+            assert(false)
+    match dict.remove(m, high)
+        Found(value)
+            assert(value == low)
+        _
+            assert(false)
+    assert(len(m.pairs) == 0)
+    list_push(m.pairs, 1)
+    match dict.get(m, 1)
+        InvalidStorage
+            assert(true)
+        _
+            assert(false)
+
+test arena_growth_and_reset
+    var pool = arena.create(1026)
+    match arena.allocate(pool, 2)
+        Allocated(first)
+            assert(first.start == 0)
+            match arena.write(pool, first, 1, 255)
+                Stored
+                    assert(true)
+                _
+                    assert(false)
+            match arena.allocate(pool, 1024)
+                Allocated(second)
+                    assert(second.start == 2)
+                    match arena.read(pool, second, 1023)
+                        Value(byte)
+                            assert(byte == 0)
+                        _
+                            assert(false)
+                _
+                    assert(false)
+            match arena.read(pool, first, 1)
+                Value(byte)
+                    assert(byte == 255)
+                _
+                    assert(false)
+            match arena.write(pool, first, 2, 1)
+                OutOfBounds
+                    assert(true)
+                _
+                    assert(false)
+            arena.reset(pool)
+            match arena.read(pool, first, 0)
+                OutOfBounds
+                    assert(true)
+                _
+                    assert(false)
+        _
+            assert(false)
+    match arena.allocate(pool, 2)
+        Allocated(fresh)
+            assert(fresh.start == 0)
+            match arena.read(pool, fresh, 1)
+                Value(byte)
+                    assert(byte == 0)
+                _
+                    assert(false)
+        _
+            assert(false)
+
+test arena_invalid_arguments
+    var pool = arena.create(1)
+    let huge = 9223372036854775807
+    match arena.allocate(pool, -1)
+        InvalidSize
+            assert(true)
+        _
+            assert(false)
+    match arena.allocate(pool, 0)
+        Allocated(empty)
+            assert(empty.size == 0)
+        _
+            assert(false)
+    match arena.allocate(pool, 1)
+        Allocated(part)
+            match arena.write(pool, part, 0, 256)
+                InvalidByte
+                    assert(true)
+                _
+                    assert(false)
+            match arena.read(pool, part, -1)
+                OutOfBounds
+                    assert(true)
+                _
+                    assert(false)
+        _
+            assert(false)
+    match arena.allocate(pool, huge)
+        Full
+            assert(true)
+        _
+            assert(false)
+    match arena.read(pool, arena.Range(1, huge), 0)
+        OutOfBounds
+            assert(true)
+        _
+            assert(false)
+    assert(len(pool.bytes) == 1)
+    assert(buffer_get(pool.bytes, 0) == 0)
+    var invalid = arena.create(-1)
+    match arena.allocate(invalid, 0)
+        InvalidLimit
+            assert(true)
+        _
+            assert(false)

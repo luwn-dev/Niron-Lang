@@ -9,7 +9,7 @@ use crate::hir::{
 };
 use crate::layout::{RecordLayout, RecordNames, Storage};
 use crate::source::Imports;
-use crate::syntax::{self, Operator, Type};
+use crate::syntax::{self, Mode, Operator, Type};
 
 #[derive(Clone, Copy)]
 struct Local {
@@ -28,7 +28,8 @@ struct Checker<'a> {
     // None means available. A span records a move on at least one reaching path.
     moved: Vec<Option<Span>>,
     borrowed_parameters: Vec<LocalId>,
-    active_borrows: Vec<(Place, Span)>,
+    views: Vec<LocalId>,
+    active_borrows: Vec<(Place, Span, Mode)>,
     loop_entries: Vec<Vec<Option<Span>>>,
 }
 
@@ -296,13 +297,21 @@ pub fn check(
                 locals: Vec::new(),
                 moved: Vec::new(),
                 borrowed_parameters: Vec::new(),
+                views: Vec::new(),
                 active_borrows: Vec::new(),
                 loop_entries: Vec::new(),
             }
             .function(function, &symbols.signatures[id])
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let mut exports = Vec::new();
+    for (id, function) in functions.iter().enumerate() {
+        if function.public && function.span.file == 0 && function.body.is_some() && !function.test {
+            exports.push((function.name.clone(), id));
+        }
+    }
     Ok(Program {
+        exports,
         records: layouts,
         functions: checked,
         entry,
@@ -326,7 +335,7 @@ impl<'a> Checker<'a> {
         let mut parameters = Vec::new();
         for (parameter, &ty) in function.parameters.iter().zip(&signature.parameters) {
             let id = self.declare(&parameter.name, parameter.span, ty, false)?;
-            if parameter.borrowed {
+            if parameter.mode != Mode::Own {
                 if function.body.is_none() {
                     return Err(Diagnostic::new(
                         "E110",
@@ -340,6 +349,16 @@ impl<'a> Checker<'a> {
                         parameter.span,
                         "only unique collections and records containing them can be borrowed",
                     ));
+                }
+                if parameter.mode == Mode::View {
+                    if !matches!(ty, Type::Buffer | Type::IntList) {
+                        return Err(Diagnostic::new(
+                            "E119",
+                            parameter.span,
+                            "only Buffer and IntList support view parameters",
+                        ));
+                    }
+                    self.views.push(id);
                 }
                 self.borrowed_parameters.push(id);
             }
@@ -967,7 +986,7 @@ impl<'a> Checker<'a> {
     }
 
     fn require_live(&self, local: Local, name: &str, span: Span) -> Result<(), Diagnostic> {
-        self.require_place(
+        self.require_access(
             local,
             Place {
                 local: local.id,
@@ -976,6 +995,7 @@ impl<'a> Checker<'a> {
             },
             name,
             span,
+            Mode::Own,
         )
     }
 
@@ -986,17 +1006,32 @@ impl<'a> Checker<'a> {
         name: &str,
         span: Span,
     ) -> Result<(), Diagnostic> {
-        if let Some((_, borrowed)) = self
-            .active_borrows
-            .iter()
-            .find(|(other, _)| self.overlaps(place, *other))
-        {
+        self.require_access(local, place, name, span, Mode::View)
+    }
+
+    fn require_access(
+        &self,
+        local: Local,
+        place: Place,
+        name: &str,
+        span: Span,
+        mode: Mode,
+    ) -> Result<(), Diagnostic> {
+        if mode != Mode::View && self.views.contains(&local.id) {
             return Err(Diagnostic::new(
                 "E119",
                 span,
-                format!(
-                    "'{name}' overlaps a place already exclusively borrowed by an earlier argument"
-                ),
+                "a view is read-only and cannot be moved or borrowed exclusively",
+            )
+            .related(local.declaration));
+        }
+        if let Some((_, borrowed, _)) = self.active_borrows.iter().find(|(other, _, access)| {
+            (mode != Mode::View || *access != Mode::View) && self.overlaps(place, *other)
+        }) {
+            return Err(Diagnostic::new(
+                "E119",
+                span,
+                format!("'{name}' conflicts with a borrow by an earlier argument"),
             )
             .related(*borrowed));
         }
@@ -1048,7 +1083,11 @@ impl<'a> Checker<'a> {
             "buffer_empty" => (Type::Boolean, Expr::BufferEmpty(place)),
             _ => unreachable!("only buffer operations reach this method"),
         };
-        self.require_place(local, place, "collection owner", source.span)?;
+        let mode = match name {
+            "buffer_get" | "buffer_empty" | "utf8_decode" | "utf8_error" => Mode::View,
+            _ => Mode::Borrow,
+        };
+        self.require_access(local, place, "collection owner", source.span, mode)?;
         Ok(Expression { ty, kind })
     }
 
@@ -1067,7 +1106,10 @@ impl<'a> Checker<'a> {
             ));
         };
         let path = self.expect(path, Type::Text)?;
-        let (_, place) = self.collection_place(buffer, Type::Buffer)?;
+        let (local, place) = self.collection_place(buffer, Type::Buffer)?;
+        if matches!(operation, FileOperation::Read) {
+            self.require_access(local, place, name, buffer.span, Mode::Borrow)?;
+        }
         Ok(Expression {
             ty: Type::FileStatus,
             kind: Expr::File(operation, Box::new(path), place),
@@ -1093,7 +1135,11 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|value| self.expect(value, Type::Integer))
             .collect::<Result<_, _>>()?;
-        self.require_place(local, place, "collection owner", values[0].span)?;
+        let mode = match operation {
+            ListOperation::Get => Mode::View,
+            _ => Mode::Borrow,
+        };
+        self.require_access(local, place, name, values[0].span, mode)?;
         Ok(Expression {
             ty,
             kind: Expr::List(operation, place, arguments),
@@ -1400,7 +1446,7 @@ impl<'a> Checker<'a> {
             .zip(&definition.parameters)
             .zip(&signature.parameters)
         {
-            if parameter.borrowed {
+            if parameter.mode != Mode::Own {
                 let (local, place) = self.place(value)?.ok_or_else(|| {
                     Diagnostic::new(
                         "E119",
@@ -1422,8 +1468,8 @@ impl<'a> Checker<'a> {
                     )
                     .related(parameter.span));
                 }
-                self.require_place(local, place, "collection owner", value.span)?;
-                self.active_borrows.push((place, value.span));
+                self.require_access(local, place, name, value.span, parameter.mode)?;
+                self.active_borrows.push((place, value.span, parameter.mode));
                 arguments.push(Expression {
                     ty: place.ty,
                     kind: Expr::Borrow(place),

@@ -1,0 +1,68 @@
+# Offsets survive buffer growth. Reset invalidates all ranges.
+pub struct Arena
+    bytes Buffer
+    limit Int
+
+pub struct Range
+    start Int
+    size Int
+
+pub enum Allocation
+    Allocated(Range)
+    InvalidSize
+    InvalidLimit
+    Full
+
+pub enum Read
+    Value(Int)
+    OutOfBounds
+
+pub enum Write
+    Stored
+    OutOfBounds
+    InvalidByte
+
+pub fn create(limit Int) returns Arena
+    return Arena(buffer(), limit)
+
+pub fn allocate(pool borrow Arena, count Int) returns Allocation
+    let start = len(pool.bytes)
+    if pool.limit < start
+        return Allocation.InvalidLimit
+    if count < 0
+        return Allocation.InvalidSize
+    if count > pool.limit - start
+        return Allocation.Full
+    for i from 0 to count
+        buffer_push(pool.bytes, 0)
+    return Allocation.Allocated(Range(start, count))
+
+fn valid(used Int, part Range, index Int) returns Bool
+    if part.start < 0
+        return false
+    if part.start > used
+        return false
+    if part.size > used - part.start
+        return false
+    if index < 0
+        return false
+    return index < part.size
+
+pub fn read(pool borrow Arena, part Range, index Int) returns Read
+    if valid(len(pool.bytes), part, index) == false
+        return Read.OutOfBounds
+    return Read.Value(buffer_get(pool.bytes, part.start + index))
+
+pub fn write(pool borrow Arena, part Range, index Int, value Int) returns Write
+    if valid(len(pool.bytes), part, index) == false
+        return Write.OutOfBounds
+    if value < 0
+        return Write.InvalidByte
+    if value > 255
+        return Write.InvalidByte
+    buffer_set(pool.bytes, part.start + index, value)
+    return Write.Stored
+
+pub fn reset(pool borrow Arena)
+    while len(pool.bytes) > 0
+        buffer_pop(pool.bytes)

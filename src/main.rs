@@ -27,7 +27,7 @@ const USAGE: &str = "Usage:
   niron test <file.niron|file.nrn> [--source <file>]... [--filter <name>] [--against <report.json>] [--json] [--library <file>]...
   niron nice pack|unpack|verify (binary stdin/stdout, requires niron-nice)
   niron tokens <file> [--nice-records]
-  niron emit c <file.niron|file.nrn> [--source <file>]... (experimental C backend)
+  niron emit c|library|header <file.niron|file.nrn> [--source <file>]... (experimental C backend)
   niron abi <file.niron|file.nrn> [--source <file>]... [--target windows-x64|linux-x64]
   niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]... [--args ...]
   niron launch <file.niron|file.nrn> (pause in an interactive console)
@@ -40,6 +40,8 @@ const USAGE: &str = "Usage:
 
 enum Action {
     EmitC,
+    Library,
+    Header,
     Abi,
     Check,
     Build,
@@ -525,7 +527,7 @@ fn execute(options: Options) -> Result<u8, String> {
     }
     let mut project = source::Project::load(&options.source, &options.additional_sources)?;
     let mode = match options.action {
-        Action::Abi => semantics::CheckMode::Interface,
+        Action::Abi | Action::Header | Action::Library => semantics::CheckMode::Interface,
         Action::Test => semantics::CheckMode::Tests,
         _ => semantics::CheckMode::Executable,
     };
@@ -543,9 +545,12 @@ fn execute(options: Options) -> Result<u8, String> {
     };
 
     match options.action {
-        Action::EmitC => {
-            let entry = program.entry.expect("checked executable");
-            let code = emit_c::emit(&program, entry)?;
+        Action::EmitC | Action::Library | Action::Header => {
+            let code = match options.action {
+                Action::Header => emit_c::exports(&program, true)?,
+                Action::Library => emit_c::unit(&program, None)?,
+                _ => emit_c::unit(&program, program.entry)?,
+            };
             io::stdout()
                 .write_all(code.as_bytes())
                 .map_err(|error| error.to_string())?;
@@ -686,12 +691,12 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
             };
             return token_report(Path::new(&path), binary);
         }
-        Some("emit") => {
-            if arguments.next().as_deref() != Some(OsStr::new("c")) {
-                return Err("expected niron emit c <source>".into());
-            }
-            Action::EmitC
-        }
+        Some("emit") => match arguments.next().as_deref().and_then(OsStr::to_str) {
+            Some("c") => Action::EmitC,
+            Some("header") => Action::Header,
+            Some("library") => Action::Library,
+            _ => return Err("expected niron emit c|library|header <source>".into()),
+        },
         Some("abi") => Action::Abi,
         Some("check" | "c") => Action::Check,
         Some("build" | "b") => Action::Build,
@@ -736,7 +741,7 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                     "niron tokens file.nrn prints JSON with zero-based UTF-8 byte ranges. --nice-records writes binary byte/rank pairs instead."
                 ),
                 Some("emit") => println!(
-                    "niron emit c main.nrn > main.c emits C for scalars, text, collections and files. Compile with runtime/console.c from the same package."
+                    "niron emit c main.nrn > main.c emits C for scalars, text, collections and files. Use emit header and emit library for public scalar APIs. Compile libraries with runtime/console.c and -DNIRON_LIBRARY."
                 ),
                 Some("buffer_slice" | "list_slice") => println!(
                     "buffer_slice(bytes, start, end) and list_slice(items, start, end) copy a checked range into a new owner. End is exclusive."

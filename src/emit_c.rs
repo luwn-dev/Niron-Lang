@@ -1,9 +1,15 @@
 //! Experimental C11 output for the checked scalar and collection subset.
 //! Generate the whole unit before writing anything to stdout.
+mod exports;
+mod records;
+
+pub use exports::exports;
+
 use crate::hir::{
     Block, Expr, Expression, FileOperation, Function, FunctionBody, LengthKind, ListOperation,
     Program, Statement,
 };
+use crate::layout::RecordLayout;
 use crate::syntax::{Operator, Type};
 use std::fmt::Write;
 
@@ -46,6 +52,8 @@ int64_t niron_list_pop(NironIntList *);
 int64_t niron_list_get(const NironIntList *, int64_t);
 void niron_list_set(NironIntList *, int64_t, int64_t);
 NironIntList *niron_list_slice(const NironIntList *, int64_t, int64_t);
+void niron_print_float(double);
+int64_t niron_float_to_integer(double);
 void niron_print_integer(int64_t);
 void niron_print_boolean(int64_t);
 void niron_assert(int64_t);
@@ -59,45 +67,60 @@ int64_t niron_rem(int64_t, int64_t);
 
 "#;
 
-fn c_type(ty: Type) -> Result<&'static str, String> {
+fn c_type(ty: Type) -> String {
     match ty {
-        Type::Integer | Type::Boolean | Type::FileStatus => Ok("int64_t"),
-        Type::Text => Ok("NironText *"),
-        Type::Buffer => Ok("NironBuffer *"),
-        Type::IntList => Ok("NironIntList *"),
-        Type::Void => Ok("void"),
-        _ => Err(format!("C preview does not support {}", ty.name())),
+        Type::Integer | Type::Boolean | Type::FileStatus => "int64_t".into(),
+        Type::Text => "NironText *".into(),
+        Type::Buffer => "NironBuffer *".into(),
+        Type::IntList => "NironIntList *".into(),
+        Type::Float64 => "double".into(),
+        Type::Record(id) => format!("R{id}"),
+        Type::Void => "void".into(),
     }
 }
 
-fn signature(id: usize, function: &Function) -> Result<String, String> {
-    let result = c_type(function.result)?;
+fn signature(id: usize, function: &Function) -> String {
+    let result = c_type(function.result);
     let mut params = Vec::new();
     for (i, &ty) in function.parameters.iter().enumerate() {
-        params.push(format!("{} v{i}", c_type(ty)?));
+        params.push(format!("{} v{i}", c_type(ty)));
     }
     if params.is_empty() {
         params.push("void".into());
     }
-    Ok(format!("static {result} f{id}({})", params.join(", ")))
+    let params = params.join(", ");
+    match &function.body {
+        FunctionBody::External(name) => {
+            format!("extern {result} niron_fn{id}({params}) __asm__(\"{name}\")")
+        }
+        FunctionBody::Defined(_) => format!("static {result} niron_fn{id}({params})"),
+    }
 }
 
 pub fn emit(program: &Program, entry: usize) -> Result<String, String> {
+    unit(program, Some(entry))
+}
+
+pub fn unit(program: &Program, entry: Option<usize>) -> Result<String, String> {
     let mut out = Writer {
         code: PRELUDE.into(),
+        records: &program.records,
+        locals: &[],
         next: 0,
         indent: 0,
         owners: Vec::new(),
         loop_scope: 0,
     };
+    out.declarations();
     for (id, function) in program.functions.iter().enumerate() {
-        writeln!(out.code, "{};", signature(id, function)?).unwrap();
+        writeln!(out.code, "{};", signature(id, function)).unwrap();
     }
     for (id, function) in program.functions.iter().enumerate() {
         let FunctionBody::Defined(body) = &function.body else {
-            return Err("C preview does not support external functions".into());
+            continue;
         };
-        writeln!(out.code, "\n{} {{", signature(id, function)?).unwrap();
+        writeln!(out.code, "\n{} {{", signature(id, function)).unwrap();
+        out.locals = &function.locals;
         out.indent = 1;
         out.owners.clear();
         for (i, &ty) in function.locals.iter().enumerate() {
@@ -106,7 +129,7 @@ pub fn emit(program: &Program, entry: usize) -> Result<String, String> {
                     out.owners.push((i, ty));
                 }
             } else {
-                out.line(&format!("{} v{i};", c_type(ty)?));
+                out.line(&format!("{} v{i};", c_type(ty)));
             }
         }
         out.block(body)?;
@@ -115,11 +138,17 @@ pub fn emit(program: &Program, entry: usize) -> Result<String, String> {
         }
         out.code.push_str("}\n");
     }
-    writeln!(out.code, "\nvoid niron_entry(void) {{ f{entry}(); }}").unwrap();
+    if let Some(entry) = entry {
+        writeln!(out.code, "\nvoid niron_entry(void) {{ niron_fn{entry}(); }}").unwrap();
+    } else {
+        out.code.push_str(&exports(program, false)?);
+    }
     Ok(out.code)
 }
 
-struct Writer {
+struct Writer<'a> {
+    records: &'a [RecordLayout],
+    locals: &'a [Type],
     code: String,
     next: usize,
     indent: usize,
@@ -127,7 +156,7 @@ struct Writer {
     loop_scope: usize,
 }
 
-impl Writer {
+impl Writer<'_> {
     fn line(&mut self, line: &str) {
         self.code.push_str(&"    ".repeat(self.indent));
         self.code.push_str(line);
@@ -144,6 +173,7 @@ impl Writer {
 
     fn release(&mut self, ty: Type, name: &str) {
         let routine = match ty {
+            Type::Record(id) => return self.release_record(id, name),
             Type::Text => "niron_text_drop",
             Type::Buffer => "niron_buffer_drop",
             Type::IntList => "niron_list_drop",
@@ -236,7 +266,13 @@ impl Writer {
                     self.cleanup(0);
                     self.line(&format!("return {value};"));
                 }
-                _ => return Err("C preview does not support fields or match".into()),
+                Statement::Match { local, value, arms } => self.dispatch(*local, value, arms)?,
+                Statement::StoreField(local, offset, value) => {
+                    let saved = self.expr(value)?;
+                    let field = self.field(*local, *offset, value.ty);
+                    self.release(value.ty, &field);
+                    self.line(&format!("{field} = {saved};"));
+                }
             }
         }
         if !block.returns {
@@ -249,20 +285,39 @@ impl Writer {
     // C does not specify the evaluation order of call arguments. Materialize
     // each operand in source order, including calls that can print or fail.
     fn expr(&mut self, expr: &Expression) -> Result<String, String> {
-        let ty = c_type(expr.ty)?;
+        let ty = c_type(expr.ty);
         let mut texts = Vec::new();
         let rhs = match &expr.kind {
             Expr::Integer(i64::MIN) => "INT64_MIN".into(),
             Expr::Integer(n) => format!("INT64_C({n})"),
             Expr::Boolean(b) => i64::from(*b).to_string(),
+            Expr::Float(value) => format!("{value:e}"),
             Expr::Local(id) => {
-                if expr.ty == Type::Text {
-                    self.line(&format!("niron_text_retain(v{id});"));
+                let name = format!("v{id}");
+                self.retain(expr.ty, &name);
+                name
+            }
+            Expr::RecordField(local, offset) => {
+                let name = self.field(*local, *offset, expr.ty);
+                self.retain(expr.ty, &name);
+                name
+            }
+            Expr::RecordNew(id, fields) => {
+                let mut init = Vec::new();
+                for field in fields {
+                    init.push(self.expr(field)?);
                 }
-                format!("v{id}")
+                format!("(R{id}){{ {} }}", init.join(", "))
+            }
+            Expr::Variant(id, tag, payload) => {
+                let mut init = format!(".tag = {tag}");
+                if let Some(payload) = payload {
+                    write!(init, ", .m{tag} = {}", self.expr(payload)?).unwrap();
+                }
+                format!("(R{id}){{ {init} }}")
             }
             Expr::Move(id) => format!("v{id}"),
-            Expr::Borrow(place) => format!("v{}", place.local),
+            Expr::Borrow(place) => self.place(place),
             Expr::FileStatus(status) => (*status as u8).to_string(),
             Expr::Text(s) => {
                 // Three-digit octal escapes keep embedded NULs and UTF-8 bytes intact.
@@ -276,16 +331,18 @@ impl Writer {
             Expr::Arg(i) => format!("niron_arg({})", self.expr(i)?),
             Expr::NewBuffer => "niron_buffer_new()".into(),
             Expr::NewList => "niron_list_new()".into(),
-            Expr::BufferEmpty(p) => format!("niron_buffer_empty(v{})", p.local),
-            Expr::BufferPop(p) => format!("niron_buffer_pop(v{})", p.local),
+            Expr::BufferEmpty(p) => format!("niron_buffer_empty({})", self.place(p)),
+            Expr::BufferPop(p) => format!("niron_buffer_pop({})", self.place(p)),
             Expr::BufferPush(p, byte) => {
-                format!("niron_buffer_push(v{}, {})", p.local, self.expr(byte)?)
+                format!("niron_buffer_push({}, {})", self.place(p), self.expr(byte)?)
             }
-            Expr::BufferGet(p, i) => format!("niron_buffer_get(v{}, {})", p.local, self.expr(i)?),
+            Expr::BufferGet(p, i) => {
+                format!("niron_buffer_get({}, {})", self.place(p), self.expr(i)?)
+            }
             Expr::BufferSet(p, i, byte) => {
                 let index = self.expr(i)?;
                 let byte = self.expr(byte)?;
-                format!("niron_buffer_set(v{}, {index}, {byte})", p.local)
+                format!("niron_buffer_set({}, {index}, {byte})", self.place(p))
             }
             Expr::CollectionSlice(p, start, end) => {
                 let func = if p.ty == Type::Buffer {
@@ -295,7 +352,7 @@ impl Writer {
                 };
                 let start = self.expr(start)?;
                 let end = self.expr(end)?;
-                format!("{func}(v{}, {start}, {end})", p.local)
+                format!("{func}({}, {start}, {end})", self.place(p))
             }
             Expr::List(op, p, args) => {
                 let op = match op {
@@ -304,14 +361,14 @@ impl Writer {
                     ListOperation::Get => "get",
                     ListOperation::Set => "set",
                 };
-                let mut values = vec![format!("v{}", p.local)];
+                let mut values = vec![self.place(p)];
                 for arg in args {
                     values.push(self.expr(arg)?);
                 }
                 format!("niron_list_{op}({})", values.join(", "))
             }
-            Expr::Utf8Error(p) => format!("niron_utf8_error(v{})", p.local),
-            Expr::Utf8Decode(p) => format!("niron_utf8_decode(v{})", p.local),
+            Expr::Utf8Error(p) => format!("niron_utf8_error({})", self.place(p)),
+            Expr::Utf8Decode(p) => format!("niron_utf8_decode({})", self.place(p)),
             Expr::Utf8Encode(text) => {
                 let value = self.expr(text)?;
                 let call = format!("niron_utf8_encode({value})");
@@ -339,7 +396,7 @@ impl Writer {
                     FileOperation::Write => "niron_file_write",
                 };
                 let path = self.expr(path)?;
-                let call = format!("{func}({path}, v{})", p.local);
+                let call = format!("{func}({path}, {})", self.place(p));
                 texts.push(path);
                 call
             }
@@ -363,11 +420,12 @@ impl Writer {
                 for arg in args {
                     values.push(self.expr(arg)?);
                 }
-                format!("f{id}({})", values.join(", "))
+                format!("niron_fn{id}({})", values.join(", "))
             }
             Expr::Print(value) => {
                 let func = match value.ty {
                     Type::Integer => "niron_print_integer",
+                    Type::Float64 => "niron_print_float",
                     Type::Boolean => "niron_print_boolean",
                     Type::Text => "niron_print_text",
                     Type::FileStatus => "niron_print_file_status",
@@ -381,6 +439,11 @@ impl Writer {
                 call
             }
             Expr::Assert(value) => format!("niron_assert({})", self.expr(value)?),
+            Expr::Convert(value) if expr.ty == Type::Float64 => {
+                format!("(double){}", self.expr(value)?)
+            }
+            Expr::Convert(value) => format!("niron_float_to_integer({})", self.expr(value)?),
+            Expr::Negate(value) if expr.ty == Type::Float64 => format!("-{}", self.expr(value)?),
             Expr::Negate(value) => format!("niron_neg({})", self.expr(value)?),
             Expr::Binary(op, left, right) if left.ty == Type::Text => {
                 let a = self.expr(left)?;
@@ -398,6 +461,10 @@ impl Writer {
                 let a = self.expr(left)?;
                 let b = self.expr(right)?;
                 match op {
+                    Operator::Add if left.ty == Type::Float64 => format!("{a} + {b}"),
+                    Operator::Sub if left.ty == Type::Float64 => format!("{a} - {b}"),
+                    Operator::Mul if left.ty == Type::Float64 => format!("{a} * {b}"),
+                    Operator::Div if left.ty == Type::Float64 => format!("{a} / {b}"),
                     Operator::Add => format!("niron_add({a}, {b})"),
                     Operator::Sub => format!("niron_sub({a}, {b})"),
                     Operator::Mul => format!("niron_mul({a}, {b})"),
@@ -412,7 +479,6 @@ impl Writer {
                     Operator::Neg => unreachable!("negation has one operand"),
                 }
             }
-            _ => return Err("C preview cannot emit this expression".into()),
         };
         if expr.ty == Type::Void {
             self.line(&format!("{rhs};"));
@@ -425,7 +491,7 @@ impl Writer {
         self.next += 1;
         self.line(&format!("{ty} {name} = {rhs};"));
         if let Expr::Move(id) = &expr.kind {
-            self.line(&format!("v{id} = 0;"));
+            self.line(&format!("v{id} = ({ty}){{0}};"));
         }
         for text in texts {
             self.release(Type::Text, &text);

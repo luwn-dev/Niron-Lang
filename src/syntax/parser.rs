@@ -1,10 +1,11 @@
 use crate::diagnostic::{Diagnostic, Span};
 
 use super::alias::Alias;
+use super::generics::Instances;
 use super::lexer::{Kind, Line, Token, at, lex};
 use super::{
-    Arm, Expr, Expression, Field, Function, Import, Operator, Parameter, Record, Statement, Type,
-    TypeRef, Unit,
+    Arm, Expr, Expression, Field, Function, Import, Mode, Operator, Parameter, Record, Statement,
+    Type, TypeRef, Unit,
 };
 
 pub(super) fn reserved(word: &str) -> bool {
@@ -34,12 +35,17 @@ pub(super) fn reserved(word: &str) -> bool {
 
 struct Tokens<'a> {
     line: &'a Line,
+    instances: &'a Instances,
     next: usize,
 }
 
 impl<'a> Tokens<'a> {
-    fn new(line: &'a Line) -> Self {
-        Self { line, next: 0 }
+    fn new(line: &'a Line, instances: &'a Instances) -> Self {
+        Self {
+            line,
+            instances,
+            next: 0,
+        }
     }
     fn peek(&self) -> Option<&Kind> {
         self.line.tokens.get(self.next).map(|token| &token.kind)
@@ -120,6 +126,46 @@ impl<'a> Tokens<'a> {
     }
 
     fn type_ref(&mut self) -> Result<TypeRef, Diagnostic> {
+        self.nested_type(0)
+    }
+
+    fn instance(&mut self, name: &str, start: Span, depth: usize) -> Result<String, Diagnostic> {
+        if depth >= 32 {
+            return Err(self.expected("type arguments nested too deeply"));
+        }
+        self.required(Kind::Open, "expected '(' before type arguments")?;
+        let first = self.nested_type(depth + 1)?;
+        let error = if name == "Result" {
+            self.required(Kind::Comma, "expected ',' before the error type")?;
+            Some(self.nested_type(depth + 1)?)
+        } else {
+            None
+        };
+        self.required(Kind::Close, "expected ')' after type arguments")?;
+        Ok(self.instances.intern(first, error, self.cover(start)))
+    }
+
+    // Option(x) and Result(x, y) remain ordinary user calls unless followed by a dot.
+    fn has_variant_suffix(&self) -> bool {
+        let mut depth = 0;
+        for (index, token) in self.line.tokens.iter().enumerate().skip(self.next) {
+            match token.kind {
+                Kind::Open => depth += 1,
+                Kind::Close if depth == 1 => {
+                    return self
+                        .line
+                        .tokens
+                        .get(index + 1)
+                        .is_some_and(|next| next.kind == Kind::Dot);
+                }
+                Kind::Close => depth -= 1,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn nested_type(&mut self, depth: usize) -> Result<TypeRef, Diagnostic> {
         let qualified = self
             .line
             .tokens
@@ -131,6 +177,10 @@ impl<'a> Tokens<'a> {
             return Ok(TypeRef::Builtin(self.ty()?));
         }
         let (name, span) = self.identifier()?;
+        if matches!(name.as_str(), "Option" | "Result") && self.peek() == Some(&Kind::Open) {
+            let name = self.instance(&name, span, depth)?;
+            return Ok(TypeRef::Named(name, self.cover(span)));
+        }
         if let Some(member) = self.member()? {
             Ok(TypeRef::Qualified(name, member, self.cover(span)))
         } else {
@@ -216,7 +266,13 @@ impl<'a> Tokens<'a> {
                     .unwrap_or_default();
                 Expr::Borrow(name, fields)
             }
-            Kind::Word(name) if !reserved(&name) => {
+            Kind::Word(mut name) if !reserved(&name) => {
+                if matches!(name.as_str(), "Option" | "Result")
+                    && self.peek() == Some(&Kind::Open)
+                    && self.has_variant_suffix()
+                {
+                    name = self.instance(&name, start, 0)?;
+                }
                 let member = self.member()?;
                 if self.accept(&Kind::Open) {
                     self.call(name, member)?
@@ -281,11 +337,12 @@ impl<'a> Tokens<'a> {
 
 struct Parser<'a> {
     lines: &'a [Line],
+    instances: &'a Instances,
     next: usize,
 }
 
-impl Parser<'_> {
-    fn take_line(&mut self) -> &Line {
+impl<'a> Parser<'a> {
+    fn take_line(&mut self) -> &'a Line {
         let line = &self.lines[self.next];
         self.next += 1;
         line
@@ -316,7 +373,7 @@ impl Parser<'_> {
             .lines
             .get(self.next + 1)
             .is_some_and(|l| l.indent > indent);
-        let mut tokens = Tokens::new(self.take_line());
+        let mut tokens = Tokens::new(self.take_line(), self.instances);
         let header = tokens.span();
         if (has_body && tokens.word("match")) || tokens.statement_word("match") {
             let value = tokens.expression(1)?;
@@ -324,7 +381,7 @@ impl Parser<'_> {
             let mut arms = Vec::new();
             while let Some(line) = self.lines.get(self.next).filter(|l| l.indent > indent) {
                 check_indent(line, indent + 4)?;
-                let mut pattern = Tokens::new(self.take_line());
+                let mut pattern = Tokens::new(self.take_line(), self.instances);
                 let (name, span) = pattern.identifier()?;
                 let binding = if pattern.accept(&Kind::Open) {
                     let identifier = pattern.identifier()?;
@@ -357,9 +414,9 @@ impl Parser<'_> {
             let yes = self.block(indent + 4, header)?;
             let no = if let Some(line) = self.lines.get(self.next)
                 && line.indent == indent
-                && Tokens::new(line).word("else")
+                && Tokens::new(line, self.instances).word("else")
             {
-                let mut tokens = Tokens::new(self.take_line());
+                let mut tokens = Tokens::new(self.take_line(), self.instances);
                 let header = tokens.span();
                 tokens.word("else");
                 tokens.finish()?;
@@ -460,7 +517,7 @@ impl Parser<'_> {
     fn import(&mut self) -> Result<Import, Diagnostic> {
         let line = self.take_line();
         check_indent(line, 0)?;
-        let mut tokens = Tokens::new(line);
+        let mut tokens = Tokens::new(line, self.instances);
         tokens.word("import");
         let path_span = tokens.span();
         let Some(Token {
@@ -490,7 +547,7 @@ impl Parser<'_> {
     fn record(&mut self) -> Result<Record, Diagnostic> {
         let line = self.take_line();
         check_indent(line, 0)?;
-        let mut tokens = Tokens::new(line);
+        let mut tokens = Tokens::new(line, self.instances);
         let public = tokens.word("public") || tokens.word("pub");
         let is_enum = tokens.word("enum");
         if !is_enum {
@@ -516,7 +573,7 @@ impl Parser<'_> {
                 break;
             }
             check_indent(line, 4)?;
-            let mut tokens = Tokens::new(self.take_line());
+            let mut tokens = Tokens::new(self.take_line(), self.instances);
             let (name, span) = tokens.identifier()?;
             let ty = if is_enum {
                 if tokens.accept(&Kind::Open) {
@@ -544,7 +601,7 @@ impl Parser<'_> {
     fn function(&mut self) -> Result<Function, Diagnostic> {
         let line = self.take_line();
         check_indent(line, 0)?;
-        let mut tokens = Tokens::new(line);
+        let mut tokens = Tokens::new(line, self.instances);
         let test = tokens.word("test");
         let public = !test && (tokens.word("public") || tokens.word("pub"));
         let external = !test && tokens.word("extern");
@@ -559,13 +616,24 @@ impl Parser<'_> {
             }
             loop {
                 let (name, span) = tokens.identifier()?;
-                let borrowed = tokens.word("borrow");
+                // Keep a type or module named "view" valid in existing declarations.
+                let mode = if tokens.word("borrow") {
+                    Mode::Borrow
+                } else if matches!(
+                    tokens.line.tokens.get(tokens.next + 1).map(|t| &t.kind),
+                    Some(Kind::Word(_))
+                ) && tokens.word("view")
+                {
+                    Mode::View
+                } else {
+                    Mode::Own
+                };
                 let ty = tokens.type_ref()?;
                 parameters.push(Parameter {
                     name,
                     span,
                     ty,
-                    borrowed,
+                    mode,
                 });
                 if tokens.accept(&Kind::Close) {
                     break;
@@ -612,12 +680,17 @@ fn check_indent(line: &Line, expected: usize) -> Result<(), Diagnostic> {
 }
 
 pub(super) fn parse_lines(lines: &[Line]) -> Result<Unit, Diagnostic> {
-    let mut parser = Parser { lines, next: 0 };
+    let instances = Instances::default();
+    let mut parser = Parser {
+        lines,
+        instances: &instances,
+        next: 0,
+    };
     let mut imports = Vec::new();
     let mut functions = Vec::new();
     let mut records = Vec::new();
     while let Some(line) = parser.lines.get(parser.next) {
-        let mut header = Tokens::new(line);
+        let mut header = Tokens::new(line, &instances);
         if header.word("import") {
             imports.push(parser.import()?);
         } else {
@@ -629,6 +702,7 @@ pub(super) fn parse_lines(lines: &[Line]) -> Result<Unit, Diagnostic> {
             }
         }
     }
+    records.extend(instances.records());
     Ok(Unit {
         imports,
         functions,

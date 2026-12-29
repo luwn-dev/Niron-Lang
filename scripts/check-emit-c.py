@@ -92,11 +92,30 @@ fn main
     print("first" + "!" != "second")
 ''', encoding="utf-8")
     compare(work, src, (0, "42\n🌿\n\0BC\ntrue\n".encode()))
-    for line in ("print(1.25)", "print(to_float64(42))"):
-        src.write_text(f"fn main\n    {line}\n", encoding="utf-8")
-        status, out, err = observe(compiler, "emit", "c", src)
-        if status != 2 or out or b"C preview" not in err:
-            raise ValueError((line, status, out, err))
+    compare(work, root / "examples/results.nrn", (0, b"invalid index\nmissing\n2\n"))
+    compare(work, root / "examples/records.nrn", (0, b"40\n44\n2.5\ntrue\n"))
+    compare(work, root / "examples/field-borrows.nrn", (0, b"11\n22\n33\n2\n"))
+    module = root / "examples/interop/export.nrn"
+    for mode, name in (("header", "api.h"), ("library", "api.c")):
+        data = subprocess.check_output([compiler, "emit", mode, module])
+        (work / name).write_bytes(data)
+    host = work / "host.c"
+    host.write_text('''#include "api.h"
+int64_t from_host(int64_t x) { return x + 1; }
+int main(void) {
+    return niron_api_scale(20, 2.0) != 42.0 || niron_api_add(20, 22) != 42;
+}
+''', encoding="utf-8")
+    probe = work / ("probe" + suffix)
+    subprocess.run([*cc, "-std=c11", "-DNIRON_LIBRARY", "-O2", host, work / "api.c",
+                    root / "runtime/console.c", "-o", probe, *libs], check=True)
+    subprocess.run([probe], check=True)
+    for ty in ("Text", "Buffer", "Bool"):
+        src.write_text(f"pub fn bad(x {ty})\n    return\n", encoding="utf-8")
+        for mode in ("library", "header"):
+            status, out, err = observe(compiler, "emit", mode, src)
+            if status != 2 or out or b"cannot export" not in err:
+                raise ValueError((ty, mode, status, out, err))
     src.write_text("test math\n    assert(6 * 7 == 42)\n", encoding="utf-8")
     subprocess.run([compiler, "test", src, "--backend", "c"], check=True)
     subprocess.run([compiler, "build", root / "examples/scalars.nrn", "--backend", "c",

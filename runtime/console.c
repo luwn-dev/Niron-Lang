@@ -673,6 +673,7 @@ int64_t niron_neg(int64_t value) {
     return niron_sub(0, value);
 }
 
+#ifndef NIRON_LIBRARY
 #ifdef NIRON_PORTABLE_WINDOWS
 void niron_start(void) {
 #elif defined(_WIN32)
@@ -698,3 +699,4 @@ int main(int argc, char **argv) {
     return 0;
 #endif
 }
+#endif

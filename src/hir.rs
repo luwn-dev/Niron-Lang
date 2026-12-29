@@ -7,6 +7,7 @@ pub type LocalId = usize;
 pub type FunctionId = usize;
 
 pub struct Program {
+    pub exports: Vec<(String, FunctionId)>,
     pub functions: Vec<Function>,
     pub records: Vec<crate::layout::RecordLayout>,
     pub entry: Option<FunctionId>,
@@ -39,7 +40,6 @@ pub struct Block {
     pub returns: bool,
 }
 
-#[cfg_attr(not(feature = "cranelift"), allow(dead_code))]
 pub enum Statement {
     Match {
         local: LocalId,
@@ -84,7 +84,6 @@ pub struct Place {
     pub ty: Type,
 }
 
-#[cfg_attr(not(feature = "cranelift"), allow(dead_code))]
 pub enum Expr {
     Integer(i64),
     Float(f64),

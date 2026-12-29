@@ -1,0 +1,76 @@
+# Sorted alternating keys and values. Keep the backing list private by convention.
+pub struct IntMap
+    pairs IntList
+
+pub enum Lookup
+    Found(Int)
+    Missing
+    InvalidStorage
+
+pub enum Update
+    Inserted
+    Replaced(Int)
+    InvalidStorage
+
+pub fn create returns IntMap
+    return IntMap(int_list())
+
+# Return the list offset of the first key greater than or equal to key.
+fn lower_bound(items view IntList, key Int) returns Int
+    var low = 0
+    var high = len(items) / 2
+    while low < high
+        let mid = low + (high - low) / 2
+        if list_get(items, 2 * mid) < key
+            low = mid + 1
+        else
+            high = mid
+    return 2 * low
+
+pub fn get(table borrow IntMap, key Int) returns Lookup
+    let n = len(table.pairs)
+    if n % 2 != 0
+        return Lookup.InvalidStorage
+    let pos = lower_bound(table.pairs, key)
+    if pos < n
+        if list_get(table.pairs, pos) == key
+            return Lookup.Found(list_get(table.pairs, pos + 1))
+    return Lookup.Missing
+
+pub fn put(table borrow IntMap, key Int, value Int) returns Update
+    let n = len(table.pairs)
+    if n % 2 != 0
+        return Update.InvalidStorage
+    let pos = lower_bound(table.pairs, key)
+    if pos < n
+        if list_get(table.pairs, pos) == key
+            let previous = list_get(table.pairs, pos + 1)
+            list_set(table.pairs, pos + 1, value)
+            return Update.Replaced(previous)
+    list_push(table.pairs, 0)
+    list_push(table.pairs, 0)
+    var i = n
+    while i > pos
+        i = i - 1
+        let item = list_get(table.pairs, i)
+        list_set(table.pairs, i + 2, item)
+    list_set(table.pairs, pos, key)
+    list_set(table.pairs, pos + 1, value)
+    return Update.Inserted
+
+pub fn remove(table borrow IntMap, key Int) returns Lookup
+    let n = len(table.pairs)
+    if n % 2 != 0
+        return Lookup.InvalidStorage
+    let pos = lower_bound(table.pairs, key)
+    if pos == n
+        return Lookup.Missing
+    if list_get(table.pairs, pos) != key
+        return Lookup.Missing
+    let previous = list_get(table.pairs, pos + 1)
+    for i from pos + 2 to n
+        let item = list_get(table.pairs, i)
+        list_set(table.pairs, i - 2, item)
+    list_pop(table.pairs)
+    list_pop(table.pairs)
+    return Lookup.Found(previous)

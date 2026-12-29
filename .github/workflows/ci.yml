@@ -43,6 +43,8 @@ jobs:
           Expand-Archive $archive -DestinationPath $env:RUNNER_TEMP
           Join-Path $env:RUNNER_TEMP $version | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - run: cargo fmt --check
+        id: formatting
+        continue-on-error: true
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - name: Build and run the Niron scanner without Cranelift
@@ -64,6 +66,9 @@ jobs:
       - name: Check the Niron lexer on source files
         if: runner.os == 'Linux'
         run: python3 scripts/check-lexer.py target/debug/niron
+      - name: Require clean Rust formatting
+        if: steps.formatting.outcome != 'success'
+        run: exit 1
       - name: Fetch pinned Niron-NiCE sources
         if: runner.os == 'Linux'
         uses: actions/checkout@v4
@@ -106,7 +111,7 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           printf '#!/bin/sh\nexec cc -fsanitize=address,undefined -fno-omit-frame-pointer "$@"\n' > "$tmp/cc"
           chmod +x "$tmp/cc"
-          for example in lexer ownership loops borrow; do
+          for example in lexer ownership loops borrow results choices records module-records text-records field-borrows owned-records; do
             target/debug/niron emit c "examples/$example.nrn" > "$tmp/$example.c"
             "$tmp/cc" -std=c11 -O1 -no-pie "$tmp/$example.c" runtime/console.c -o "$tmp/$example-c"
             ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 "$tmp/$example-c" examples/lexer.nrn > "$tmp/actual"
@@ -320,7 +325,7 @@ jobs:
               required = {
                   "niron.exe", "Niron-Check.cmd", "Niron-Associate.cmd",
                   "START-HERE.txt", "README.md", "examples/hello.niron",
-                  "examples/control.nrn", "examples/turing.niron", "examples/buffers.nrn",
+                  "std/int_map.nrn", "std/byte_arena.nrn", "examples/results.nrn", "examples/control.nrn", "examples/turing.niron", "examples/buffers.nrn",
                   "examples/ownership.nrn", "examples/files.nrn",
                   "examples/core.nrn", "examples/core-tests.nrn", "examples/borrow.nrn", "examples/loops.nrn",
                   "examples/benchmark.nrn", "examples/record-layout.nrn", "examples/records.nrn", "examples/nested-records.nrn",

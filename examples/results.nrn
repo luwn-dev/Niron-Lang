@@ -1,0 +1,19 @@
+# A missing reading is a successful lookup. A negative index is an error.
+fn lookup(index Int) returns Result(Option(Int), Text)
+    if index < 0
+        return Result(Option(Int), Text).Err("invalid index")
+    if index == 0
+        return Result(Option(Int), Text).Ok(Option(Int).None)
+    return Result(Option(Int), Text).Ok(Option(Int).Some(index * 2))
+
+fn main
+    for index from -1 to 2
+        match lookup(index)
+            Err(message)
+                print(message)
+            Ok(reading)
+                match reading
+                    Some(value)
+                        print(value)
+                    None
+                        print("missing")
