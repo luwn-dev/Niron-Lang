@@ -24,12 +24,12 @@ const USAGE: &str = "Usage:
   niron test <file.niron|file.nrn> [--source <file>]... [--filter <name>] [--against <report.json>] [--json] [--library <file>]...
   niron nice pack|unpack|verify (binary stdin/stdout, requires niron-nice)
   niron abi <file.niron|file.nrn> [--source <file>]... [--target windows-x64|linux-x64]
-  niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]...
+  niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]... [--args ...]
   niron launch <file.niron|file.nrn> (pause in an interactive console)
   niron <file.niron|file.nrn> (same as launch)
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
   Short commands: c (check), b (build), r (run), t (test), fmt (format)
-  niron help [nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  niron help [argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
@@ -47,6 +47,7 @@ struct Options {
     additional_sources: Vec<PathBuf>,
     output: Option<PathBuf>,
     libraries: Vec<PathBuf>,
+    program_args: Vec<OsString>,
     target: Option<Target>,
     json: bool,
     format_check: bool,
@@ -61,6 +62,7 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
     let mut additional_sources = Vec::new();
     let mut output = None;
     let mut libraries = Vec::new();
+    let mut program_args = Vec::new();
     let mut target = None;
     let mut json = false;
     let mut format_check = false;
@@ -72,6 +74,10 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
     let mut arguments = arguments.into_iter();
     while let Some(argument) = arguments.next() {
         match (flags, argument.to_str()) {
+            (true, Some("--args")) if matches!(action, Action::Run) => {
+                program_args.extend(arguments);
+                break;
+            }
             (true, Some("--")) => flags = false,
             (true, Some("--json")) if matches!(action, Action::Check | Action::Test) && !json => {
                 json = true
@@ -151,6 +157,7 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
         additional_sources,
         output,
         libraries,
+        program_args,
         target,
         json,
         format_check,
@@ -259,7 +266,8 @@ fn portable_linker(
     let runtime = toolchain.join("console.obj");
     let kernel = toolchain.join("kernel32.lib");
     let crt = toolchain.join("ucrtbase.lib");
-    for file in [&linker, &runtime, &kernel, &crt] {
+    let shell = toolchain.join("shell32.lib");
+    for file in [&linker, &runtime, &kernel, &shell, &crt] {
         if !file.is_file() {
             return Err(format!(
                 "incomplete Niron toolchain: {} is missing",
@@ -282,7 +290,7 @@ fn portable_linker(
         ])
         .arg(destination)
         .arg(object)
-        .args([runtime, kernel, crt]);
+        .args([runtime, kernel, shell, crt]);
     Ok((command, linker.into_os_string()))
 }
 
@@ -318,6 +326,9 @@ fn source_linker(
         .arg(runtime)
         .arg("-o")
         .arg(executable);
+    if target == Target::Windows {
+        command.arg("-lshell32");
+    }
     Ok((command, tool))
 }
 
@@ -534,6 +545,7 @@ fn execute(options: Options) -> Result<u8, String> {
                 options.optimization,
             )?;
             let status = Command::new(&executable)
+                .args(&options.program_args)
                 .status()
                 .map_err(|error| write_error(&executable, error))?;
             Ok(status
@@ -617,6 +629,12 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                         "Use return (expression) for parentheses. bark(...) is a normal function call."
                     );
                 }
+                Some("argc" | "arg") => println!(
+                    "niron run main.nrn --args first second. argc() counts user arguments. arg(0) returns the first as Text."
+                ),
+                Some("buffer_get" | "buffer_set" | "text_byte" | "text_slice") => println!(
+                    "buffer_get(bytes, i), buffer_set(bytes, i, value) and text_byte(text, i) use zero-based bytes. text_slice(text, start, end) requires UTF-8 boundaries and excludes end."
+                ),
                 Some("nice") => println!(
                     "niron nice pack|unpack|verify uses niron-nice on PATH or NIRON_NICE. Pack reads byte pairs (value, rank 0..20). Use binary stdin/stdout."
                 ),

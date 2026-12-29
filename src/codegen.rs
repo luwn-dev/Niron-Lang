@@ -77,6 +77,12 @@ enum Runtime {
     Neg,
     BufferNew,
     BufferPush,
+    BufferGet,
+    BufferSet,
+    ArgCount,
+    Arg,
+    TextSlice,
+    TextByte,
     BufferPop,
     BufferEmpty,
     BufferDrop,
@@ -102,7 +108,7 @@ enum Runtime {
 }
 
 impl Runtime {
-    const ALL: [Self; 34] = [
+    const ALL: [Self; 40] = [
         Self::PrintInteger,
         Self::PrintBoolean,
         Self::PrintText,
@@ -115,6 +121,12 @@ impl Runtime {
         Self::Neg,
         Self::BufferNew,
         Self::BufferPush,
+        Self::BufferGet,
+        Self::BufferSet,
+        Self::ArgCount,
+        Self::Arg,
+        Self::TextSlice,
+        Self::TextByte,
         Self::BufferPop,
         Self::BufferEmpty,
         Self::BufferDrop,
@@ -156,6 +168,12 @@ impl Runtime {
             Self::Neg => ("niron_neg", &[Integer], Integer),
             Self::BufferNew => ("niron_buffer_new", &[], Buffer),
             Self::BufferPush => ("niron_buffer_push", &[Buffer, Integer], Void),
+            Self::BufferGet => ("niron_buffer_get", &[Buffer, Integer], Integer),
+            Self::BufferSet => ("niron_buffer_set", &[Buffer, Integer, Integer], Void),
+            Self::ArgCount => ("niron_argc", &[], Integer),
+            Self::Arg => ("niron_arg", &[Integer], Text),
+            Self::TextSlice => ("niron_text_slice", &[Text, Integer, Integer], Text),
+            Self::TextByte => ("niron_text_byte", &[Text, Integer], Integer),
             Self::BufferPop => ("niron_buffer_pop", &[Buffer], Integer),
             Self::BufferEmpty => ("niron_buffer_empty", &[Buffer], Integer),
             Self::BufferDrop => ("niron_buffer_drop", &[Buffer], Void),
@@ -859,6 +877,38 @@ impl Generator<'_, '_> {
                 let owner = self.place(*place);
                 let value = self.value(value)?;
                 return Ok(self.call(self.runtime[Runtime::BufferPush as usize], &[owner, value]));
+            }
+            Expr::BufferGet(place, index) => {
+                let owner = self.place(*place);
+                let index = self.value(index)?;
+                self.runtime_value(Runtime::BufferGet, &[owner, index])
+            }
+            Expr::BufferSet(place, index, byte) => {
+                let owner = self.place(*place);
+                let index = self.value(index)?;
+                let byte = self.value(byte)?;
+                let routine = self.runtime[Runtime::BufferSet as usize];
+                return Ok(self.call(routine, &[owner, index, byte]));
+            }
+            Expr::ArgCount => self.runtime_value(Runtime::ArgCount, &[]),
+            Expr::Arg(index) => {
+                let index = self.value(index)?;
+                self.runtime_value(Runtime::Arg, &[index])
+            }
+            Expr::TextSlice(text, start, end) => {
+                let text = self.value(text)?;
+                let start = self.value(start)?;
+                let end = self.value(end)?;
+                let slice = self.runtime_value(Runtime::TextSlice, &[text, start, end]);
+                self.drop_temporary(Type::Text, text);
+                slice
+            }
+            Expr::TextByte(text, index) => {
+                let text = self.value(text)?;
+                let index = self.value(index)?;
+                let byte = self.runtime_value(Runtime::TextByte, &[text, index]);
+                self.drop_temporary(Type::Text, text);
+                byte
             }
             Expr::BufferPop(place) => {
                 let owner = self.place(*place);

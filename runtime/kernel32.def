@@ -1,5 +1,8 @@
 LIBRARY KERNEL32.dll
 EXPORTS
+    GetCommandLineW
+    LocalFree
+    WideCharToMultiByte
     GetConsoleMode
     GetStdHandle
     MultiByteToWideChar

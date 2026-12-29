@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 typedef struct {
@@ -123,6 +124,88 @@ int64_t niron_text_length(const NironText *text) {
     return length;
 }
 
+static _Noreturn void byte_index_error(void) {
+    fputs("Niron runtime error [R010]: byte index out of bounds\n", stderr);
+    exit(1);
+}
+
+int64_t niron_text_byte(const NironText *text, int64_t index) {
+    if (index < 0 || (uint64_t)index >= text->length) byte_index_error();
+    return text->bytes[index];
+}
+
+static NironText *new_text(size_t length) {
+    if (length > SIZE_MAX - sizeof(NironText)) allocation_failed();
+    NironText *text = malloc(sizeof(*text) + length);
+    if (!text) allocation_failed();
+    text->references = 1;
+    text->length = length;
+    return text;
+}
+
+NironText *niron_text_slice(const NironText *text, int64_t start, int64_t end) {
+    if (start < 0 || end < start || (uint64_t)end > text->length) byte_index_error();
+    if (((uint64_t)start < text->length && (text->bytes[start] & 0xc0) == 0x80) ||
+        ((uint64_t)end < text->length && (text->bytes[end] & 0xc0) == 0x80)) {
+        fputs("Niron runtime error [R011]: slice splits a UTF-8 character\n", stderr);
+        exit(1);
+    }
+    NironText *result = new_text((size_t)(end - start));
+    memcpy(result->bytes, text->bytes + start, result->length);
+    return result;
+}
+
+static int argument_count;
+#ifdef _WIN32
+static wchar_t **arguments;
+#else
+static char **arguments;
+
+// Unix argv entries are arbitrary bytes. Validate before creating Text.
+static int valid_argument(const unsigned char *p) {
+    while (*p) {
+        unsigned char first = *p++;
+        if (first < 0x80) continue;
+        if (first < 0xc2 || first > 0xf4) return 0;
+        if ((first == 0xe0 && *p < 0xa0) || (first == 0xed && *p >= 0xa0) ||
+            (first == 0xf0 && *p < 0x90) || (first == 0xf4 && *p >= 0x90)) return 0;
+        int remaining = first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
+        while (remaining--) {
+            if ((*p++ & 0xc0) != 0x80) return 0;
+        }
+    }
+    return 1;
+}
+#endif
+
+static _Noreturn void argument_error(void) {
+    fputs("Niron runtime error [R012]: invalid argument index or encoding\n", stderr);
+    exit(1);
+}
+
+int64_t niron_argc(void) {
+    return argument_count > 0 ? argument_count - 1 : 0;
+}
+
+NironText *niron_arg(int64_t index) {
+    if (index < 0 || index >= niron_argc()) argument_error();
+#ifdef _WIN32
+    const wchar_t *arg = arguments[index + 1];
+    int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, arg, -1, NULL, 0, NULL, NULL);
+    if (!size) argument_error();
+    NironText *result = new_text((size_t)size);
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, arg, -1,
+                             (char *)result->bytes, size, NULL, NULL)) argument_error();
+    --result->length; // The UTF-16 conversion included the terminator.
+#else
+    const char *arg = arguments[index + 1];
+    if (!valid_argument((const unsigned char *)arg)) argument_error();
+    NironText *result = new_text(strlen(arg));
+    memcpy(result->bytes, arg, result->length);
+#endif
+    return result;
+}
+
 int64_t niron_text_bytes(const NironText *text) {
     return (int64_t)text->length;
 }
@@ -228,31 +311,42 @@ int64_t niron_list_length(const NironIntList *list) {
  * integer-sized total count. No pointer is exposed to Niron source code. */
 typedef struct NironBufferChunk {
     struct NironBufferChunk *previous;
+    struct NironBufferChunk *next;
     size_t used;
     unsigned char bytes[256];
 } NironBufferChunk;
 
 typedef struct {
     NironBufferChunk *top;
+    NironBufferChunk *bottom;
+    NironBufferChunk *cursor;
+    uint64_t cursor_start;
 } NironBuffer;
 
 NironBuffer *niron_buffer_new(void) {
     NironBuffer *buffer = malloc(sizeof(*buffer));
     if (!buffer) allocation_failed();
-    buffer->top = NULL;
+    *buffer = (NironBuffer){0};
     return buffer;
 }
 
-void niron_buffer_push(NironBuffer *buffer, int64_t value) {
+static void check_byte(int64_t value) {
     if (value < 0 || value > 255) {
         fputs("Niron runtime error [R006]: buffer byte must be between 0 and 255\n", stderr);
         exit(1);
     }
+}
+
+void niron_buffer_push(NironBuffer *buffer, int64_t value) {
+    check_byte(value);
     NironBufferChunk *chunk = buffer->top;
     if (!chunk || chunk->used == sizeof(chunk->bytes)) {
         NironBufferChunk *next = malloc(sizeof(*next));
         if (!next) allocation_failed();
         next->previous = chunk;
+        next->next = NULL;
+        if (chunk) chunk->next = next;
+        else buffer->bottom = next;
         next->used = 0;
         buffer->top = next;
         chunk = next;
@@ -269,9 +363,45 @@ int64_t niron_buffer_pop(NironBuffer *buffer) {
     int64_t value = chunk->bytes[--chunk->used];
     if (!chunk->used) {
         buffer->top = chunk->previous;
+        if (buffer->top) buffer->top->next = NULL;
+        else buffer->bottom = NULL;
+        if (buffer->cursor == chunk) {
+            buffer->cursor = buffer->top;
+            if (buffer->cursor) buffer->cursor_start -= buffer->cursor->used;
+        }
         free(chunk);
     }
     return value;
+}
+
+// Sequential scans stay linear, including across partially filled file chunks.
+static unsigned char *buffer_at(NironBuffer *buffer, int64_t index) {
+    if (index < 0 || !buffer->bottom) byte_index_error();
+    uint64_t position = (uint64_t)index;
+    if (!buffer->cursor) {
+        buffer->cursor = buffer->bottom;
+        buffer->cursor_start = 0;
+    }
+    while (position < buffer->cursor_start) {
+        buffer->cursor = buffer->cursor->previous;
+        buffer->cursor_start -= buffer->cursor->used;
+    }
+    while (position - buffer->cursor_start >= buffer->cursor->used) {
+        if (!buffer->cursor->next) byte_index_error();
+        buffer->cursor_start += buffer->cursor->used;
+        buffer->cursor = buffer->cursor->next;
+    }
+    return &buffer->cursor->bytes[position - buffer->cursor_start];
+}
+
+int64_t niron_buffer_get(NironBuffer *buffer, int64_t index) {
+    return *buffer_at(buffer, index);
+}
+
+void niron_buffer_set(NironBuffer *buffer, int64_t index, int64_t value) {
+    unsigned char *byte = buffer_at(buffer, index);
+    check_byte(value);
+    *byte = (unsigned char)value;
 }
 
 int64_t niron_buffer_empty(const NironBuffer *buffer) {
@@ -386,6 +516,8 @@ int64_t niron_file_read(const NironText *path, NironBuffer *buffer) {
             break;
         }
         chunk->previous = top;
+        chunk->next = NULL;
+        if (top) top->next = chunk;
         chunk->used = size;
         memcpy(chunk->bytes, bytes, size);
         if (!bottom) bottom = chunk;
@@ -398,20 +530,11 @@ int64_t niron_file_read(const NironText *path, NironBuffer *buffer) {
         free_buffer_chunks(top);
     } else if (bottom) {
         bottom->previous = buffer->top;
+        if (buffer->top) buffer->top->next = bottom;
+        else buffer->bottom = bottom;
         buffer->top = top;
     }
     return status;
-}
-
-static NironBufferChunk *reverse_chunks(NironBufferChunk *chunk) {
-    NironBufferChunk *reversed = NULL;
-    while (chunk) {
-        NironBufferChunk *next = chunk->previous;
-        chunk->previous = reversed;
-        reversed = chunk;
-        chunk = next;
-    }
-    return reversed;
 }
 
 int64_t niron_file_write(const NironText *path, NironBuffer *buffer) {
@@ -419,15 +542,12 @@ int64_t niron_file_write(const NironText *path, NironBuffer *buffer) {
     FILE *file = open_binary(path, 1, &status);
     if (!file) return status;
 
-    // Traverse in insertion order and restore the stack even after a write error.
-    buffer->top = reverse_chunks(buffer->top);
-    for (NironBufferChunk *chunk = buffer->top; chunk; chunk = chunk->previous) {
+    for (NironBufferChunk *chunk = buffer->bottom; chunk; chunk = chunk->next) {
         if (fwrite(chunk->bytes, 1, chunk->used, file) != chunk->used) {
             status = FILE_IO_ERROR;
             break;
         }
     }
-    buffer->top = reverse_chunks(buffer->top);
     if (fclose(file)) status = FILE_IO_ERROR;
     return status;
 }
@@ -479,13 +599,23 @@ int64_t niron_neg(int64_t value) {
 
 #ifdef NIRON_PORTABLE_WINDOWS
 void niron_start(void) {
-#else
+#elif defined(_WIN32)
 int main(void) {
+#else
+int main(int argc, char **argv) {
 #endif
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY);
+    arguments = CommandLineToArgvW(GetCommandLineW(), &argument_count);
+    if (!arguments) argument_error();
+#else
+    arguments = argv;
+    argument_count = argc;
 #endif
     niron_entry();
+#ifdef _WIN32
+    LocalFree(arguments);
+#endif
 #ifdef NIRON_PORTABLE_WINDOWS
     exit(0);
 #else

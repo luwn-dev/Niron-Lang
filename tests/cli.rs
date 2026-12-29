@@ -483,6 +483,40 @@ fn buffers_reject_aliases_and_invalid_operations() {
 }
 
 #[test]
+fn byte_access_tracks_utf8_and_chunk_boundaries() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("bytes.nrn");
+    std::fs::write(
+        &path,
+        r#"struct Document
+    data Buffer
+
+fn edit(bytes borrow Buffer)
+    buffer_set(bytes, 255, buffer_get(bytes, 256))
+    buffer_set(bytes, 256, text_byte("A" + "Я", 2))
+
+fn main
+    var doc = Document(buffer())
+    for i from 0 to 513
+        push(doc.data, i % 256)
+    edit(doc.data)
+    print(buffer_get(doc.data, 255))
+    print(buffer_get(doc.data, 256))
+    print(buffer_get(doc.data, 512))
+    print(pop(doc.data))
+    print(buffer_get(doc.data, 0))
+    print(buffer_get(doc.data, 511))
+    print(text_byte("Я", 0))
+    print(len(doc.data))
+"#,
+    )
+    .unwrap();
+    let out = run(&path);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"0\n175\n0\n0\n0\n255\n208\n512\n");
+}
+
+#[test]
 fn buffer_runtime_errors_have_stable_exit_codes() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("buffer_error.niron");
@@ -490,6 +524,16 @@ fn buffer_runtime_errors_have_stable_exit_codes() {
         ("buffer_pop(b)", "R005"),
         ("buffer_push(b, -1)", "R006"),
         ("buffer_push(b, 256)", "R006"),
+        ("arg(0)", "R012"),
+        ("text_slice(\"Я\", 0, 1)", "R011"),
+        ("text_slice(\"Я\", 1, 2)", "R011"),
+        ("text_slice(\"x\", 1, 0)", "R010"),
+        ("buffer_get(b, 0)", "R010"),
+        ("buffer_set(b, -1, 0)", "R010"),
+        ("push(b, 1)\n    buffer_set(b, 0, 256)", "R006"),
+        ("push(b, 1)\n    buffer_get(b, 1)", "R010"),
+        ("text_byte(\"Я\", 2)", "R010"),
+        ("text_byte(\"x\", -1)", "R010"),
     ] {
         std::fs::write(
             &path,
@@ -754,6 +798,8 @@ fn rejects_buffer_moves_on_unavailable_paths() {
             9,
         ),
         ("    buffer_push(bytes, consume(move bytes))\n", 7, 7),
+        ("    buffer_get(bytes, consume(move bytes))\n", 7, 7),
+        ("    buffer_set(bytes, 0, consume(move bytes))\n", 7, 7),
         ("    pair(move bytes, move bytes)\n", 7, 7),
         (
             "    while consume(move bytes) == 7\n        bytes = buffer()\n    print(buffer_empty(bytes))\n",
@@ -841,6 +887,9 @@ fn files_copy_bytes_in_order_and_report_unicode_path_errors() {
             "    print(file_read(\"\\0bad\", bytes))\n",
             "    print(file_read(\"\", bytes))\n",
             "    print(file_read(\"вход с пробелами.bin\", bytes))\n",
+            "    assert(buffer_get(bytes, 257) == 0)\n",
+            "    assert(buffer_get(bytes, 0) == 42)\n",
+            "    assert(buffer_get(bytes, 4129) == 32)\n",
             "    print(file_write(\"missing/out.bin\", bytes))\n",
             "    print(file_write(\"выход с пробелами.bin\", bytes))\n",
             "    print(buffer_pop(bytes))\n",
@@ -2327,4 +2376,30 @@ fn main
     assert_eq!(out.stdout, b"255\n-1\n");
     let (_, json) = check("fn main\n    var a = buffer()\n    var b = move a\n    push(a, 2)\n");
     assert_eq!(json["diagnostics"][0]["code"], "E116", "{json}");
+}
+
+#[test]
+fn arguments_and_utf8_slices_preserve_empty_and_flag_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("args.nrn");
+    std::fs::write(
+        &path,
+        r#"fn main
+    print(argc())
+    print(text_slice(arg(0), 1, 7))
+    print(arg(1))
+    print(arg(2))
+    print(arg(3))
+    print(text_slice("ab" + "cd", 4, 4))
+"#,
+    )
+    .unwrap();
+    let out = compiler()
+        .arg("run")
+        .arg(&path)
+        .args(["--args", "xЯ🌿y", "two words", "", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, "4\nЯ🌿\ntwo words\n\n--json\n\n".as_bytes());
 }

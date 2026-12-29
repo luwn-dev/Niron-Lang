@@ -15,11 +15,13 @@
 <p align="center"><a href="#windows-x64-installation">Get started</a> · <a href="#language">Language</a> · <a href="#roadmap">Roadmap</a></p>
 <p align="center"><a href="https://luwn-dev.github.io/Niron-Lang/">Website</a> · <a href="docs/language-core-plan.en.md">Specification</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/luwn-dev/Niron-Lang/issues">Issues</a></p>
 
-**Release notes** [v0.2.4](docs/releases/0.2.4.md)
+**Release notes** [v0.2.5](docs/releases/0.2.5.md)
 
-**In main, after 0.2.4** · [Wildcard match and NiCE archives](docs/choices.en.md#nice)
+**New in 0.2.5** · `buffer_get`, `buffer_set`, `text_byte`, `text_slice`, program arguments, [wildcard match and NiCE commands](docs/choices.en.md#nice).
 
-**New in 0.2.4** · [Enums, exhaustive match and command shortcuts](docs/choices.en.md) · [Try the example](examples/choices.nrn) with `niron r examples/choices.nrn` with Niron 0.2.4.
+Try the [lexer prototype written in Niron](examples/lexer.nrn) from the repository root with `niron run examples/lexer.nrn --args examples/choices.nrn`. `argc()` excludes the executable path and `arg(0)` returns the first argument.
+
+**New in 0.2.4** · [Enums, exhaustive match and command shortcuts](docs/choices.en.md) · [Try the example](examples/choices.nrn) with `niron r examples/choices.nrn`.
 
 > [!NOTE]
 > Niron is an early prototype, not a stable language specification. See [the latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) for the current downloadable version. Planned features are distinguished from implemented behavior.
@@ -360,6 +362,8 @@ Every significant feature needs before/after practical examples, positive and ne
 
 ## Roadmap
 
+The [version plan and self-hosting criteria](docs/roadmap.en.md) complement the application milestones below. Port compiler components incrementally and evaluate C output first. Native code generation and linking are separate long-term milestones.
+
 | Stage | Status | Completion criterion |
 | --- | --- | --- |
 | 0 Grammar/examples | Prototype works | Declarations, calls, blocks, control flow and aliases covered |
@@ -595,7 +599,7 @@ Apply the growth gate above: implement layout and ownership foundations first, t
 
 ### 7. Independence
 
-Four separate goals: running normal user programs without Rust/Python/Zig (achieved); compiling with a portable Windows distribution without separate build tools (achieved); writing an in-house linker/backend (not implemented and not currently necessary); self-hosting the compiler in Niron (not implemented, optional long-term). Source builds still use Rust, C and Zig as applicable. A portable toolchain is not a claim that the project contains no third-party code.
+Four separate goals: running normal user programs without Rust/Python/Zig (achieved); compiling with a portable Windows distribution without separate build tools (achieved); self-hosting through C (planned) and developing an in-house backend and linker (long-term goals). Source builds still use Rust, C and Zig as applicable. A portable toolchain is not a claim that the project contains no third-party code.
 
 ### 8. Extended test plan
 

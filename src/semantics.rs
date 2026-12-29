@@ -1020,26 +1020,33 @@ impl<'a> Checker<'a> {
         values: &[syntax::Expression],
         span: Span,
     ) -> Result<Expression, Diagnostic> {
-        let arity = if name == "buffer_push" { 2 } else { 1 };
-        if values.len() != arity {
-            return Err(Diagnostic::new(
-                "E104",
-                span,
-                format!("'{name}' expects {arity} arguments, found {}", values.len()),
-            ));
-        }
+        let arity = match name {
+            "buffer_set" => 3,
+            "buffer_get" | "buffer_push" => 2,
+            _ => 1,
+        };
+        Self::arity(name, values, arity, span)?;
         let source = &values[0];
         let (local, place) = self.collection_place(source, Type::Buffer)?;
         let (ty, kind) = match name {
             "buffer_push" => {
                 let byte = self.expect(&values[1], Type::Integer)?;
-                self.require_place(local, place, "collection owner", source.span)?;
                 (Type::Void, Expr::BufferPush(place, Box::new(byte)))
+            }
+            "buffer_get" => {
+                let index = self.expect(&values[1], Type::Integer)?;
+                (Type::Integer, Expr::BufferGet(place, Box::new(index)))
+            }
+            "buffer_set" => {
+                let index = Box::new(self.expect(&values[1], Type::Integer)?);
+                let byte = Box::new(self.expect(&values[2], Type::Integer)?);
+                (Type::Void, Expr::BufferSet(place, index, byte))
             }
             "buffer_pop" => (Type::Integer, Expr::BufferPop(place)),
             "buffer_empty" => (Type::Boolean, Expr::BufferEmpty(place)),
             _ => unreachable!("only buffer operations reach this method"),
         };
+        self.require_place(local, place, "collection owner", source.span)?;
         Ok(Expression { ty, kind })
     }
 
@@ -1234,6 +1241,43 @@ impl<'a> Checker<'a> {
         }
         if let Some(id) = self.symbols.resolve(self.file, name) {
             return self.call_function(id, name, values, span);
+        }
+        if matches!(name, "buffer_get" | "buffer_set") {
+            return self.buffer_call(name, values, span);
+        }
+        if name == "argc" {
+            Self::arity(name, values, 0, span)?;
+            return Ok(Expression {
+                ty: Type::Integer,
+                kind: Expr::ArgCount,
+            });
+        }
+        if name == "arg" {
+            Self::arity(name, values, 1, span)?;
+            let index = Box::new(self.expect(&values[0], Type::Integer)?);
+            return Ok(Expression {
+                ty: Type::Text,
+                kind: Expr::Arg(index),
+            });
+        }
+        if name == "text_slice" {
+            Self::arity(name, values, 3, span)?;
+            let text = Box::new(self.expect(&values[0], Type::Text)?);
+            let start = Box::new(self.expect(&values[1], Type::Integer)?);
+            let end = Box::new(self.expect(&values[2], Type::Integer)?);
+            return Ok(Expression {
+                ty: Type::Text,
+                kind: Expr::TextSlice(text, start, end),
+            });
+        }
+        if name == "text_byte" {
+            Self::arity(name, values, 2, span)?;
+            let text = Box::new(self.expect(&values[0], Type::Text)?);
+            let index = Box::new(self.expect(&values[1], Type::Integer)?);
+            return Ok(Expression {
+                ty: Type::Integer,
+                kind: Expr::TextByte(text, index),
+            });
         }
         // Convenience calls come after user declarations to preserve existing programs.
         if matches!(name, "push" | "pop") {

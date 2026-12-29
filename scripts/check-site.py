@@ -1,6 +1,7 @@
 """Validate the Niron static site without network access."""
 import json
 import sys
+import tomllib
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
@@ -52,6 +53,8 @@ class Page(HTMLParser):
         if self.in_json:
             self.json += data
 
+project = Path(__file__).resolve().parents[1]
+version = tomllib.loads((project / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 pages = {}
 for path in ROOT.rglob("*.html"):
     p = Page()
@@ -61,6 +64,9 @@ for path in ROOT.rglob("*.html"):
 
 for name, lang, url in (("index.html", "en", BASE), ("ru/index.html", "ru", BASE + "ru/")):
     p = pages[(ROOT / name).resolve()]
+    for document in (f"releases/{version}.md", f"roadmap.{lang}.md"):
+        assert (project / "docs" / document).is_file(), document
+        assert f"https://github.com/luwn-dev/Niron-Lang/blob/main/docs/{document}" in p.refs, name
     assert p.lang == lang and p.canon == [url], name
     assert p.alts == {"en": BASE, "ru": BASE + "ru/", "x-default": BASE}, name
     assert p.description and p.viewport and p.h1 == 1, name

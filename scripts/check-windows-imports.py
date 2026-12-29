@@ -12,7 +12,7 @@ def main() -> None:
     runtime = Path(__file__).resolve().parents[1] / "runtime"
     system32 = Path(os.environ["SystemRoot"]) / "System32"
     failures = []
-    for path in (runtime / "kernel32.def", runtime / "ucrtbase.def"):
+    for path in (runtime / "shell32.def", runtime / "kernel32.def", runtime / "ucrtbase.def"):
         lines = [
             line.strip()
             for line in path.read_text(encoding="utf-8").splitlines()

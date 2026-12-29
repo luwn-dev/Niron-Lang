@@ -39,7 +39,7 @@ try {
     Invoke-Tool zig @('cc', '-target', 'x86_64-windows-gnu', '-O2', '-fno-stack-protector',
         '-D__USE_MINGW_ANSI_STDIO=0', '-DNIRON_PORTABLE_WINDOWS', '-c',
         'runtime/console.c', '-o', (Join-Path $toolchain 'console.obj'))
-    foreach ($library in @('kernel32', 'ucrtbase')) {
+    foreach ($library in @('kernel32', 'shell32', 'ucrtbase')) {
         Invoke-Tool zig @('dlltool', '-m', 'i386:x86-64', '-d', "runtime/$library.def",
             '-l', (Join-Path $toolchain "$library.lib"))
     }

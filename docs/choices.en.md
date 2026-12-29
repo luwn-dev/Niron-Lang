@@ -39,7 +39,7 @@ Niron Lang targets general applications with Cranelift, dynamic allocation and g
 
 ## NiCE
 
-Available in main after 0.2.4. A final `_` arm handles all remaining variants without binding their values. It must cover at least one variant. An existing variant literally named `_` keeps its ordinary meaning.
+Available since 0.2.5. A final `_` arm handles all remaining variants without binding their values. It must cover at least one variant. An existing variant literally named `_` keeps its ordinary meaning.
 
 The [sensor example](../examples/nice.nrn) writes 1,024 byte pairs. The first byte is a reading and the second is a sensor ID (0–20). The optional [Niron-NiCE](https://github.com/luwn-dev/Niron-NiCE) codec packs these records using Genesis A0/A2 frames. Install `niron-nice` on PATH or set `NIRON_NICE` to its executable path. Use a scratch directory and a binary-safe shell (cmd.exe on Windows). The commands overwrite the named outputs.
 

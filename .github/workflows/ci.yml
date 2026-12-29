@@ -39,6 +39,9 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Check the Niron lexer on source files
+        if: runner.os == 'Linux'
+        run: python3 scripts/check-lexer.py target/debug/niron
       - name: Fetch pinned Niron-NiCE sources
         if: runner.os == 'Linux'
         uses: actions/checkout@v4
@@ -145,6 +148,8 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/package-windows.ps1 -OutputDirectory "$env:RUNNER_TEMP/Niron portable x64"
+          python scripts/check-lexer.py "$env:RUNNER_TEMP/Niron portable x64/niron.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path "$env:RUNNER_TEMP/Niron portable x64/*" -DestinationPath dist/Niron-Windows-x64.zip
           $hash = (Get-FileHash dist/Niron-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Niron-Windows-x64.zip" | Set-Content -LiteralPath dist/SHA256SUMS.txt -Encoding ascii
@@ -297,7 +302,7 @@ jobs:
                   "docs/computability.en.md", "docs/computability.ru.md",
                   "examples/interop/niron_demo_bridge.dll",
                   "examples/interop/niron_demo_bridge.lib", "toolchain/rust-lld.exe",
-                  "toolchain/console.obj", "toolchain/kernel32.lib",
+                  "toolchain/console.obj", "toolchain/kernel32.lib", "toolchain/shell32.lib", "examples/lexer.nrn",
                   "toolchain/ucrtbase.lib", "docs/language-core-plan.md",
                   "LICENSE", "LICENSING.md", "COPYRIGHT", "NOTICE", "THIRD-PARTY.md",
                   "README.ru.md", "CONTRIBUTING.ru.md", "docs/language-core-plan.en.md", "docs/design-growth.en.md",

@@ -124,7 +124,7 @@ try {
     Write-Log "OS 64-bit: $([Environment]::Is64BitOperatingSystem), process 64-bit: $([Environment]::Is64BitProcess)"
     Write-Log "PowerShell: $($PSVersionTable.PSVersion)"
     foreach ($name in @('niron.exe', 'toolchain/rust-lld.exe', 'toolchain/console.obj',
-        'toolchain/kernel32.lib', 'toolchain/ucrtbase.lib', 'examples/interop/niron_demo_bridge.dll')) {
+        'toolchain/kernel32.lib', 'toolchain/shell32.lib', 'toolchain/ucrtbase.lib', 'examples/interop/niron_demo_bridge.dll')) {
         $path = Join-Path $root $name
         if (Test-Path -LiteralPath $path -PathType Leaf) {
             $hashAlgorithm = [Security.Cryptography.SHA256]::Create()
