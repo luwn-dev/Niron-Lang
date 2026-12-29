@@ -289,12 +289,7 @@ jobs:
   publish:
     name: Publish verified Windows release
     needs: test
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.release) ||
-       (github.event_name == 'push' &&
-        github.event.before == 'ce69aae852549664d49d326a22cf51463195b127' &&
-        github.event.head_commit.message == 'Release Niron 0.3.1'))
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
