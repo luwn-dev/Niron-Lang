@@ -15,7 +15,11 @@
 <p align="center"><a href="#windows-x64-installation">Get started</a> · <a href="#language">Language</a> · <a href="#roadmap">Roadmap</a></p>
 <p align="center"><a href="https://luwn-dev.github.io/Niron-Lang/">Website</a> · <a href="docs/language-core-plan.en.md">Specification</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/luwn-dev/Niron-Lang/issues">Issues</a></p>
 
-**Release notes** [v0.2.5](docs/releases/0.2.5.md)
+**Release notes** [v0.2.6](docs/releases/0.2.6.md)
+
+**Development · main 0.2.6** · The [latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) is 0.2.4. Build main from source for the new features.
+
+Use `buffer_slice` and `list_slice` for independent copies. Try `niron run examples/scalars.nrn --backend c`. [C preview support and limitations](docs/releases/0.2.6.md#english).
 
 **New in 0.2.5** · `buffer_get`, `buffer_set`, `text_byte`, `text_slice`, program arguments, [wildcard match and NiCE commands](docs/choices.en.md#nice).
 
@@ -350,9 +354,9 @@ Niron has its own line-oriented lexer, indentation parser, AST, type/resource ch
 
 ### Core-first priorities
 
-Keep Cranelift and measure actual compile time, startup, executable size and runtime before considering another backend. The immediate work is aggregate layouts, uniform typed failures, generic collections and safe FFI boundaries; platform-specific audio/bot examples remain acceptance scenarios, not simultaneous product tracks. [Core-first acceptance gates and current loop rules](docs/core-0.2.3.en.md).
+Keep Cranelift and measure actual compile time, startup, executable size and runtime before changing the default backend. The immediate work is aggregate layouts, uniform typed failures, generic collections and safe FFI boundaries; platform-specific audio/bot examples remain acceptance scenarios, not simultaneous product tracks. [Core-first acceptance gates and current loop rules](docs/core-0.2.3.en.md).
 
-Build profiles: `niron build file.nrn --opt none|speed|size` (choose one value; default none). These configure Cranelift rather than adding a backend. The test suite checks identical output across the three modes. For local measurements, run `python3 scripts/benchmark.py --compiler <path-to-niron>` from the source checkout. It reports build and run medians and executable sizes; no universal speedup is promised.
+Build profiles: `niron build file.nrn --opt none|speed|size` (choose one value; default none). For the C preview these select -O0, -O2 and -Os respectively. Cranelift remains the default. The test suite checks identical output across the three modes. For local measurements, run `python3 scripts/benchmark.py --compiler <path-to-niron>` from the source checkout. It reports build and run medians and executable sizes; no universal speedup is promised.
 
 ## Design growth risk
 

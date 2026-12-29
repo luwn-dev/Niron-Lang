@@ -1245,6 +1245,23 @@ impl<'a> Checker<'a> {
         if matches!(name, "buffer_get" | "buffer_set") {
             return self.buffer_call(name, values, span);
         }
+        if matches!(name, "buffer_slice" | "list_slice") {
+            Self::arity(name, values, 3, span)?;
+            let ty = if name == "buffer_slice" {
+                Type::Buffer
+            } else {
+                Type::IntList
+            };
+            let (local, place) = self.collection_place(&values[0], ty)?;
+            let start = Box::new(self.expect(&values[1], Type::Integer)?);
+            let end = Box::new(self.expect(&values[2], Type::Integer)?);
+            // Bounds may call functions that consume the original owner.
+            self.require_place(local, place, "collection owner", values[0].span)?;
+            return Ok(Expression {
+                ty,
+                kind: Expr::CollectionSlice(place, start, end),
+            });
+        }
         if name == "argc" {
             Self::arity(name, values, 0, span)?;
             return Ok(Expression {

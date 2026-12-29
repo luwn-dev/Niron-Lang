@@ -2403,3 +2403,83 @@ fn arguments_and_utf8_slices_preserve_empty_and_flag_values() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, "4\nЯ🌿\ntwo words\n\n--json\n\n".as_bytes());
 }
+
+#[test]
+fn collection_slices_are_independent_owners() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slices.nrn");
+    std::fs::write(
+        &path,
+        r#"struct Data
+    bytes Buffer
+    numbers IntList
+
+fn middle(bytes borrow Buffer) returns Buffer
+    return buffer_slice(bytes, 255, 513)
+
+fn main
+    var data = Data(buffer(), int_list())
+    for i from 0 to 513
+        push(data.bytes, i % 256)
+        push(data.numbers, -i)
+    var bytes = middle(data.bytes)
+    var numbers = list_slice(data.numbers, 1, len(data.numbers))
+    assert(len(bytes) == 258)
+    assert(buffer_get(bytes, 0) == 255)
+    assert(buffer_get(bytes, 1) == 0)
+    assert(pop(bytes) == 0)
+    assert(pop(numbers) == -512)
+    buffer_set(bytes, 0, 42)
+    list_set(numbers, 0, 42)
+    assert(buffer_get(data.bytes, 255) == 255)
+    assert(list_get(data.numbers, 1) == -1)
+    data.bytes = buffer_slice(data.bytes, 513, 513)
+    data.numbers = list_slice(data.numbers, 0, 0)
+    push(data.bytes, 1)
+    push(data.numbers, 2)
+    assert(len(data.bytes) == 1)
+    assert(len(data.numbers) == 1)
+    print(buffer_get(bytes, 0))
+    print(list_get(numbers, 0))
+"#,
+    )
+    .unwrap();
+    let out = run(&path);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"42\n42\n");
+}
+
+#[test]
+fn collection_slice_checks_bounds_and_ownership() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bounds.nrn");
+    for (kind, init, code) in [("buffer", "buffer", "R010"), ("list", "int_list", "R008")] {
+        for range in ["-1, 0", "1, 0", "2, 2", "0, 2"] {
+            let source = format!(
+                "fn main\n    var a = {init}()\n    push(a, 0)\n    var b = {kind}_slice(a, {range})\n"
+            );
+            std::fs::write(&path, source).unwrap();
+            let out = run(&path);
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).contains(code));
+        }
+    }
+    for (body, code) in [
+        ("let b = buffer_slice(a, 0, 0)", "E111"),
+        ("buffer_slice(a, 0, 0)", "E111"),
+        ("var b = list_slice(a, 0, 0)", "E111"),
+        ("var b = buffer_slice(a, true, 0)", "E103"),
+        ("var b = buffer_slice(a, 0)", "E104"),
+        ("var b = buffer_slice(a, drop(move a), 0)", "E116"),
+        ("var b = buffer_slice(a, 0, drop(move a))", "E116"),
+    ] {
+        let source = format!(
+            "fn drop(a Buffer) returns Int\n    return 0\nfn main\n    var a = buffer()\n    {body}\n"
+        );
+        let (_, json) = check(&source);
+        assert_eq!(json["diagnostics"][0]["code"], code, "{json}");
+    }
+    let source = "fn buffer_slice returns Int\n    return 1\nfn list_slice returns Int\n    return 2\nfn main\n    print(buffer_slice() + list_slice())\n";
+    let (out, json) = check(source);
+    assert!(out.status.success(), "{json}");
+}

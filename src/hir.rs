@@ -103,6 +103,7 @@ pub enum Expr {
     Call(FunctionId, Vec<Expression>),
     Print(Box<Expression>),
     BufferPush(Place, Box<Expression>),
+    CollectionSlice(Place, Box<Expression>, Box<Expression>),
     BufferGet(Place, Box<Expression>),
     BufferSet(Place, Box<Expression>, Box<Expression>),
     ArgCount,

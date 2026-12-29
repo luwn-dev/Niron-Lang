@@ -303,6 +303,21 @@ void niron_list_set(NironIntList *list, int64_t index, int64_t value) {
     list->values[index] = value;
 }
 
+NironIntList *niron_list_slice(const NironIntList *list, int64_t start, int64_t end) {
+    if (start < 0 || end < start || (uint64_t)end > list->length) list_index_error();
+    NironIntList *result = niron_list_new();
+    size_t count = (size_t)(end - start);
+    if (count) {
+        // The source already holds at least this many elements.
+        size_t bytes = count * sizeof(*result->values);
+        result->values = malloc(bytes);
+        if (!result->values) allocation_failed();
+        memcpy(result->values, list->values + start, bytes);
+        result->length = result->capacity = count;
+    }
+    return result;
+}
+
 int64_t niron_list_length(const NironIntList *list) {
     return (int64_t)list->length;
 }
@@ -402,6 +417,16 @@ void niron_buffer_set(NironBuffer *buffer, int64_t index, int64_t value) {
     unsigned char *byte = buffer_at(buffer, index);
     check_byte(value);
     *byte = (unsigned char)value;
+}
+
+NironBuffer *niron_buffer_slice(NironBuffer *buffer, int64_t start, int64_t end) {
+    if (start < 0 || end < start) byte_index_error();
+    // Validate even empty ranges without scanning the entire buffer for its length.
+    if (end > 0) buffer_at(buffer, end - 1);
+    NironBuffer *result = niron_buffer_new();
+    for (int64_t index = start; index < end; ++index)
+        niron_buffer_push(result, *buffer_at(buffer, index));
+    return result;
 }
 
 int64_t niron_buffer_empty(const NironBuffer *buffer) {

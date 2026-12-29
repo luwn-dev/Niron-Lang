@@ -10,6 +10,8 @@ The current compiler uses Rust, typed HIR, Cranelift, a C runtime and platform l
 
 In 0.2.5 the [lexer experiment](../examples/lexer.nrn) reads a file supplied on the command line. It is an initial exercise for the language. The production compiler still uses [the Rust lexer](../src/syntax/lexer.rs). Before replacing any part, compare token kinds, source ranges and diagnostics on valid and malformed files, including Unicode, indentation, comments, escapes and CRLF.
 
+The 0.2.6 development tree adds collection slices and [experimental C generation](releases/0.2.6.md#english) for Int and Bool. Wider type coverage, layout and resource tests and NironCC compatibility remain open.
+
 ## Milestones
 
 Future numbers indicate sequencing. A release can combine features. Track unfinished work until its tests pass, even if a later milestone ships first.

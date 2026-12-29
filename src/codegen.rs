@@ -77,6 +77,8 @@ enum Runtime {
     Neg,
     BufferNew,
     BufferPush,
+    BufferSlice,
+    ListSlice,
     BufferGet,
     BufferSet,
     ArgCount,
@@ -108,7 +110,7 @@ enum Runtime {
 }
 
 impl Runtime {
-    const ALL: [Self; 40] = [
+    const ALL: [Self; 42] = [
         Self::PrintInteger,
         Self::PrintBoolean,
         Self::PrintText,
@@ -121,6 +123,8 @@ impl Runtime {
         Self::Neg,
         Self::BufferNew,
         Self::BufferPush,
+        Self::BufferSlice,
+        Self::ListSlice,
         Self::BufferGet,
         Self::BufferSet,
         Self::ArgCount,
@@ -168,6 +172,8 @@ impl Runtime {
             Self::Neg => ("niron_neg", &[Integer], Integer),
             Self::BufferNew => ("niron_buffer_new", &[], Buffer),
             Self::BufferPush => ("niron_buffer_push", &[Buffer, Integer], Void),
+            Self::BufferSlice => ("niron_buffer_slice", &[Buffer, Integer, Integer], Buffer),
+            Self::ListSlice => ("niron_list_slice", &[IntList, Integer, Integer], IntList),
             Self::BufferGet => ("niron_buffer_get", &[Buffer, Integer], Integer),
             Self::BufferSet => ("niron_buffer_set", &[Buffer, Integer, Integer], Void),
             Self::ArgCount => ("niron_argc", &[], Integer),
@@ -877,6 +883,17 @@ impl Generator<'_, '_> {
                 let owner = self.place(*place);
                 let value = self.value(value)?;
                 return Ok(self.call(self.runtime[Runtime::BufferPush as usize], &[owner, value]));
+            }
+            Expr::CollectionSlice(place, start, end) => {
+                let owner = self.place(*place);
+                let start = self.value(start)?;
+                let end = self.value(end)?;
+                let routine = match place.ty {
+                    Type::Buffer => Runtime::BufferSlice,
+                    Type::IntList => Runtime::ListSlice,
+                    _ => unreachable!("only collections may be sliced here"),
+                };
+                self.runtime_value(routine, &[owner, start, end])
             }
             Expr::BufferGet(place, index) => {
                 let owner = self.place(*place);

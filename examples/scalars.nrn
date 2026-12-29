@@ -1,0 +1,12 @@
+# niron emit c examples/scalars.nrn > scalars.c
+fn factorial(n Int) returns Int
+    if n <= 1
+        return 1
+    return n * factorial(n - 1)
+
+fn main
+    var total = 0
+    for i from 1 to 5
+        total = total + factorial(i)
+    print(total)
+    print(total == 33)

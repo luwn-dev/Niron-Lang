@@ -2,6 +2,7 @@ mod abi;
 mod behavior;
 mod codegen;
 mod diagnostic;
+mod emit_c;
 mod hir;
 mod layout;
 mod semantics;
@@ -23,16 +24,19 @@ const USAGE: &str = "Usage:
   niron build <file.niron|file.nrn> [--source <file>]... [-o <file>] [--target windows-x64|linux-x64] [--opt none|speed|size] [--library <file>]...
   niron test <file.niron|file.nrn> [--source <file>]... [--filter <name>] [--against <report.json>] [--json] [--library <file>]...
   niron nice pack|unpack|verify (binary stdin/stdout, requires niron-nice)
+  niron emit c <file.niron|file.nrn> [--source <file>]... (experimental scalar subset)
   niron abi <file.niron|file.nrn> [--source <file>]... [--target windows-x64|linux-x64]
   niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]... [--args ...]
   niron launch <file.niron|file.nrn> (pause in an interactive console)
   niron <file.niron|file.nrn> (same as launch)
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
+  build, run, test: [--backend cranelift|c] (C preview requires cc on Linux or Zig on Windows)
   Short commands: c (check), b (build), r (run), t (test), fmt (format)
-  niron help [argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  niron help [emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
+    EmitC,
     Abi,
     Check,
     Build,
@@ -41,7 +45,14 @@ enum Action {
     Format,
 }
 
+#[derive(Clone, Copy)]
+enum Backend {
+    Cranelift,
+    C,
+}
+
 struct Options {
+    backend: Backend,
     action: Action,
     source: PathBuf,
     additional_sources: Vec<PathBuf>,
@@ -67,6 +78,7 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
     let mut json = false;
     let mut format_check = false;
     let mut alias_style = None;
+    let mut backend = None;
     let mut optimization = None;
     let mut filter = None;
     let mut against = None;
@@ -94,6 +106,16 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
                 against = Some(PathBuf::from(
                     arguments.next().ok_or("expected a baseline report path")?,
                 ));
+            }
+            (true, Some("--backend"))
+                if matches!(action, Action::Build | Action::Run | Action::Test)
+                    && backend.is_none() =>
+            {
+                backend = Some(match arguments.next().as_deref().and_then(OsStr::to_str) {
+                    Some("c") => Backend::C,
+                    Some("cranelift") => Backend::Cranelift,
+                    _ => return Err("expected --backend cranelift|c".into()),
+                });
             }
             (true, Some("--style"))
                 if matches!(action, Action::Format) && alias_style.is_none() =>
@@ -152,6 +174,7 @@ fn options(action: Action, arguments: Vec<OsString>) -> Result<Options, String> 
         }
     }
     Ok(Options {
+        backend: backend.unwrap_or(Backend::Cranelift),
         action,
         source: source.ok_or("expected a source file")?,
         additional_sources,
@@ -215,8 +238,8 @@ fn link(
     directory: &Path,
     libraries: &[PathBuf],
     optimization: Optimization,
+    backend: Backend,
 ) -> Result<PathBuf, String> {
-    let object = directory.join("program.o");
     let executable = directory.join(if target == Target::Windows {
         "program.exe"
     } else {
@@ -231,17 +254,32 @@ fn link(
             std::path::absolute(path).map_err(|error| write_error(path, error))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let bytes = codegen::object(program, entry, target, optimization)
-        .map_err(|error| format!("native code generation failed: {error}"))?;
-    fs::write(&object, bytes).map_err(|error| write_error(&object, error))?;
-
-    let toolchain = std::env::current_exe()
-        .map_err(|error| format!("could not locate the compiler: {error}"))?
-        .with_file_name("toolchain");
-    let (mut command, tool) = if target == Target::Windows && toolchain.is_dir() {
-        portable_linker(&toolchain, &object, &executable)?
-    } else {
-        source_linker(target, directory, &object, &executable)?
+    let (mut command, tool) = match backend {
+        Backend::C => {
+            let unit = directory.join("program.c");
+            let code = emit_c::emit(program, entry)?;
+            fs::write(&unit, code).map_err(|error| write_error(&unit, error))?;
+            let level = match optimization {
+                Optimization::None => "-O0",
+                Optimization::Speed => "-O2",
+                Optimization::Size => "-Os",
+            };
+            source_linker(target, directory, &unit, &executable, level)?
+        }
+        Backend::Cranelift => {
+            let object = directory.join("program.o");
+            let bytes = codegen::object(program, entry, target, optimization)
+                .map_err(|error| format!("native code generation failed: {error}"))?;
+            fs::write(&object, bytes).map_err(|error| write_error(&object, error))?;
+            let toolchain = std::env::current_exe()
+                .map_err(|error| format!("could not locate the compiler: {error}"))?
+                .with_file_name("toolchain");
+            if target == Target::Windows && toolchain.is_dir() {
+                portable_linker(&toolchain, &object, &executable)?
+            } else {
+                source_linker(target, directory, &object, &executable, "-O2")?
+            }
+        }
     };
     let output = command
         .args(libraries)
@@ -299,6 +337,7 @@ fn source_linker(
     directory: &Path,
     object: &Path,
     executable: &Path,
+    level: &str,
 ) -> Result<(Command, OsString), String> {
     let runtime = directory.join("console.c");
     fs::write(&runtime, include_bytes!("../runtime/console.c"))
@@ -321,7 +360,7 @@ fn source_linker(
         command.arg("-no-pie");
     }
     command
-        .args(["-std=c11", "-O2"])
+        .args(["-std=c11", level])
         .arg(object)
         .arg(runtime)
         .arg("-o")
@@ -401,6 +440,7 @@ fn run_tests(
             temporary.path(),
             &options.libraries,
             options.optimization,
+            options.backend,
         )?;
         let output = Command::new(&executable)
             .current_dir(temporary.path())
@@ -489,6 +529,14 @@ fn execute(options: Options) -> Result<u8, String> {
     };
 
     match options.action {
+        Action::EmitC => {
+            let entry = program.entry.expect("checked executable");
+            let code = emit_c::emit(&program, entry)?;
+            io::stdout()
+                .write_all(code.as_bytes())
+                .map_err(|error| error.to_string())?;
+            Ok(0)
+        }
         Action::Abi => {
             let target = options.target.map_or_else(Target::host, Ok)?;
             println!("{}", abi::report(&program, target));
@@ -528,6 +576,7 @@ fn execute(options: Options) -> Result<u8, String> {
                 temporary.path(),
                 &options.libraries,
                 options.optimization,
+                options.backend,
             )?;
             fs::rename(executable, &output).map_err(|error| write_error(&output, error))?;
             println!("{}", output.display());
@@ -543,6 +592,7 @@ fn execute(options: Options) -> Result<u8, String> {
                 temporary.path(),
                 &options.libraries,
                 options.optimization,
+                options.backend,
             )?;
             let status = Command::new(&executable)
                 .args(&options.program_args)
@@ -592,6 +642,12 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                 .and_then(|code| u8::try_from(code).ok())
                 .unwrap_or(3));
         }
+        Some("emit") => {
+            if arguments.next().as_deref() != Some(OsStr::new("c")) {
+                return Err("expected niron emit c <source>".into());
+            }
+            Action::EmitC
+        }
         Some("abi") => Action::Abi,
         Some("check" | "c") => Action::Check,
         Some("build" | "b") => Action::Build,
@@ -629,6 +685,12 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                         "Use return (expression) for parentheses. bark(...) is a normal function call."
                     );
                 }
+                Some("emit") => println!(
+                    "niron emit c main.nrn > main.c emits experimental C for Int and Bool. Compile with runtime/console.c from the same package."
+                ),
+                Some("buffer_slice" | "list_slice") => println!(
+                    "buffer_slice(bytes, start, end) and list_slice(items, start, end) copy a checked range into a new owner. End is exclusive."
+                ),
                 Some("argc" | "arg") => println!(
                     "niron run main.nrn --args first second. argc() counts user arguments. arg(0) returns the first as Text."
                 ),

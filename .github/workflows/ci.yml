@@ -15,16 +15,6 @@ permissions:
   contents: read
 
 jobs:
-  cancel-pending-release:
-    if: github.event_name == 'push' && github.event.before == '5fe803ef1233aaf382ecec3aa0a3289f41a7a636'
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the superseded automatic 0.2.5 release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel 52421397409 --repo "$GITHUB_REPOSITORY"
   test:
     strategy:
       fail-fast: false
@@ -55,6 +45,9 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Compare C and Cranelift executables on Linux
+        if: runner.os == 'Linux'
+        run: python3 scripts/check-emit-c.py target/debug/niron
       - name: Check the Niron lexer on source files
         if: runner.os == 'Linux'
         run: python3 scripts/check-lexer.py target/debug/niron
@@ -164,6 +157,8 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/package-windows.ps1 -OutputDirectory "$env:RUNNER_TEMP/Niron portable x64"
+          python scripts/check-emit-c.py "$env:RUNNER_TEMP/Niron portable x64/niron.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-lexer.py "$env:RUNNER_TEMP/Niron portable x64/niron.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path "$env:RUNNER_TEMP/Niron portable x64/*" -DestinationPath dist/Niron-Windows-x64.zip
