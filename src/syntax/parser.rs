@@ -1,7 +1,7 @@
 use crate::diagnostic::{Diagnostic, Span};
 
 use super::alias::Alias;
-use super::generics::Instances;
+use super::generics::{Constructor, Instances};
 use super::lexer::{Kind, Line, Token, at, lex};
 use super::{
     Arm, Expr, Expression, Field, Function, Import, Mode, Operator, Parameter, Record, Statement,
@@ -129,24 +129,38 @@ impl<'a> Tokens<'a> {
         self.nested_type(0)
     }
 
-    fn instance(&mut self, name: &str, start: Span, depth: usize) -> Result<String, Diagnostic> {
+    fn instance(
+        &mut self,
+        constructor: Constructor,
+        start: Span,
+        depth: usize,
+    ) -> Result<String, Diagnostic> {
         if depth >= 32 {
             return Err(self.expected("type arguments nested too deeply"));
         }
         self.required(Kind::Open, "expected '(' before type arguments")?;
         let first = self.nested_type(depth + 1)?;
-        let error = if name == "Result" {
-            self.required(Kind::Comma, "expected ',' before the error type")?;
-            Some(self.nested_type(depth + 1)?)
-        } else {
-            None
+        let second = match constructor {
+            Constructor::Result | Constructor::Pair => {
+                self.required(Kind::Comma, "expected ',' before the second type")?;
+                self.nested_type(depth + 1)?
+            }
+            Constructor::Option => TypeRef::Builtin(Type::Void),
+            Constructor::Array2 => first.clone(),
         };
         self.required(Kind::Close, "expected ')' after type arguments")?;
-        Ok(self.instances.intern(first, error, self.cover(start)))
+        let span = self.cover(start);
+        Ok(self.instances.intern(constructor, first, second, span))
     }
 
-    // Option(x) and Result(x, y) remain ordinary user calls unless followed by a dot.
-    fn has_variant_suffix(&self) -> bool {
+    // Ordinary calls keep their names. Enums need a variant suffix and
+    // generic structs need a second argument list to invoke the constructor.
+    fn has_instance_suffix(&self, constructor: Constructor) -> bool {
+        let suffix = if constructor.is_enum() {
+            Kind::Dot
+        } else {
+            Kind::Open
+        };
         let mut depth = 0;
         for (index, token) in self.line.tokens.iter().enumerate().skip(self.next) {
             match token.kind {
@@ -156,7 +170,7 @@ impl<'a> Tokens<'a> {
                         .line
                         .tokens
                         .get(index + 1)
-                        .is_some_and(|next| next.kind == Kind::Dot);
+                        .is_some_and(|next| next.kind == suffix);
                 }
                 Kind::Close => depth -= 1,
                 _ => {}
@@ -177,8 +191,10 @@ impl<'a> Tokens<'a> {
             return Ok(TypeRef::Builtin(self.ty()?));
         }
         let (name, span) = self.identifier()?;
-        if matches!(name.as_str(), "Option" | "Result") && self.peek() == Some(&Kind::Open) {
-            let name = self.instance(&name, span, depth)?;
+        if let Some(constructor) = Constructor::named(&name)
+            && self.peek() == Some(&Kind::Open)
+        {
+            let name = self.instance(constructor, span, depth)?;
             return Ok(TypeRef::Named(name, self.cover(span)));
         }
         if let Some(member) = self.member()? {
@@ -227,7 +243,7 @@ impl<'a> Tokens<'a> {
     }
 
     fn call(&mut self, name: String, member: Option<String>) -> Result<Expr, Diagnostic> {
-        if member.is_none() {
+        if member.is_none() && !name.contains('(') {
             // The unqualified name is immediately before the consumed opening parenthesis.
             self.line.tokens[self.next - 2]
                 .alias
@@ -267,11 +283,11 @@ impl<'a> Tokens<'a> {
                 Expr::Borrow(name, fields)
             }
             Kind::Word(mut name) if !reserved(&name) => {
-                if matches!(name.as_str(), "Option" | "Result")
+                if let Some(constructor) = Constructor::named(&name)
                     && self.peek() == Some(&Kind::Open)
-                    && self.has_variant_suffix()
+                    && self.has_instance_suffix(constructor)
                 {
-                    name = self.instance(&name, start, 0)?;
+                    name = self.instance(constructor, start, 0)?;
                 }
                 let member = self.member()?;
                 if self.accept(&Kind::Open) {

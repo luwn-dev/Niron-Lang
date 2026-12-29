@@ -28,7 +28,7 @@ const USAGE: &str = "Usage:
   niron test <file.niron|file.nrn> [--source <file>]... [--filter <name>] [--against <report.json>] [--json] [--library <file>]...
   niron nice pack|unpack|verify (binary stdin/stdout, requires niron-nice)
   niron tokens <file> [--nice-records]
-  niron emit c|library|header <file.niron|file.nrn> [--source <file>]... (experimental C backend)
+  niron emit c|library|header|imports <file.niron|file.nrn> [--source <file>]... (experimental C backend)
   niron abi <file.niron|file.nrn> [--source <file>]... [--target windows-x64|linux-x64]
   niron run <file.niron|file.nrn> [--source <file>]... [--library <file>]... [--args ...]
   niron launch <file.niron|file.nrn> (pause in an interactive console)
@@ -36,13 +36,14 @@ const USAGE: &str = "Usage:
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
   build, run, test: [--backend cranelift|c] (C preview requires cc on Linux or Zig on Windows)
   Short commands: c (check), b (build), r (run), t (test), fmt (format)
-  niron help [view|Option|Result|FileHandle|file_handle|file_open_read|file_open_write|file_read_chunk|file_write_chunk|file_close|utf8_encode|utf8_decode|utf8_error|tokens|emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  niron help [view|Array2|Pair|Option|Result|FileHandle|file_handle|file_open_read|file_open_write|file_read_chunk|file_write_chunk|file_close|utf8_encode|utf8_decode|utf8_error|tokens|emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
     EmitC,
     Library,
     Header,
+    Imports,
     Abi,
     Check,
     Build,
@@ -528,7 +529,9 @@ fn execute(options: Options) -> Result<u8, String> {
     }
     let mut project = source::Project::load(&options.source, &options.additional_sources)?;
     let mode = match options.action {
-        Action::Abi | Action::Header | Action::Library => semantics::CheckMode::Interface,
+        Action::Abi | Action::Header | Action::Library | Action::Imports => {
+            semantics::CheckMode::Interface
+        }
         Action::Test => semantics::CheckMode::Tests,
         _ => semantics::CheckMode::Executable,
     };
@@ -546,8 +549,9 @@ fn execute(options: Options) -> Result<u8, String> {
     };
 
     match options.action {
-        Action::EmitC | Action::Library | Action::Header => {
+        Action::EmitC | Action::Library | Action::Header | Action::Imports => {
             let code = match options.action {
+                Action::Imports => emit_c::imports(&program)?,
                 Action::Header => emit_c::exports(&program, true)?,
                 Action::Library => emit_c::unit(&program, None)?,
                 _ => emit_c::unit(&program, program.entry)?,
@@ -694,9 +698,10 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
         }
         Some("emit") => match arguments.next().as_deref().and_then(OsStr::to_str) {
             Some("c") => Action::EmitC,
+            Some("imports") => Action::Imports,
             Some("header") => Action::Header,
             Some("library") => Action::Library,
-            _ => return Err("expected niron emit c|library|header <source>".into()),
+            _ => return Err("expected niron emit c|library|header|imports <source>".into()),
         },
         Some("abi") => Action::Abi,
         Some("check" | "c") => Action::Check,
@@ -742,7 +747,7 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                     "niron tokens file.nrn prints JSON with zero-based UTF-8 byte ranges. --nice-records writes binary byte/rank pairs instead."
                 ),
                 Some("emit") => println!(
-                    "niron emit c main.nrn > main.c emits C for scalars, text, collections, records, enums, match and files. Use emit header and emit library for public scalar APIs. Compile libraries with runtime/console.c and -DNIRON_LIBRARY."
+                    "niron emit c main.nrn > main.c emits C for scalars, text, collections, records, enums, match and files. Use emit header and emit library for public scalar APIs. Use emit imports for prototypes the C host must provide. Compile libraries with runtime/console.c and -DNIRON_LIBRARY."
                 ),
                 Some("buffer_slice" | "list_slice") => println!(
                     "buffer_slice(bytes, start, end) and list_slice(items, start, end) copy a checked range into a new owner. End is exclusive."
@@ -755,6 +760,9 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                 ),
                 Some("nice") => println!(
                     "niron nice pack|unpack|verify uses niron-nice on PATH or NIRON_NICE. Pack reads byte pairs (value, rank 0..20). Use binary stdin/stdout."
+                ),
+                Some("Array2" | "Pair") => println!(
+                    "Use Array2(Int)(20, 22) or Pair(Int, Text)(42, \"ok\"). Read .first and .second. Both fields must be copyable."
                 ),
                 Some("Option" | "Result") => println!(
                     "Use Option(Int).Some(42) or Option(Int).None for missing data. Use Result(Int, Text).Ok(42) or Result(Int, Text).Err(\"failed\") for errors. Match all cases. Payloads must be copyable."

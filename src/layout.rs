@@ -159,7 +159,15 @@ fn record_layout(
     if size > MAX_RECORD_SIZE {
         return Err(overflow());
     }
-    if record.is_enum && leaves.iter().any(|(ty, _)| ty.unique()) {
+    let unique = leaves.iter().any(|(ty, _)| ty.unique());
+    if unique && !record.is_enum && record.name.contains('(') {
+        return Err(Diagnostic::new(
+            "E121",
+            record.span,
+            "Array2 and Pair elements must be copyable",
+        ));
+    }
+    if unique && record.is_enum {
         return Err(Diagnostic::new(
             "E122",
             record.span,
@@ -234,9 +242,10 @@ impl<'a> RecordNames<'a> {
             let file = record.span.file;
             let first = catalog.resolve(file, &record.fields[0].ty)?;
             let second = catalog.resolve(file, &record.fields[1].ty)?;
-            // Only Option has a void second payload. Resolve nominal IDs before
-            // interning, so aliases share a type but unrelated records never do.
-            let id = *ids.entry((first, second)).or_insert_with(|| {
+            // Pair(T,T), Array2(T) and Result(T,T) have distinct identities.
+            // Resolve module aliases before interning each constructor.
+            let (kind, _) = record.name.split_once('(').unwrap();
+            let id = *ids.entry((kind, first, second)).or_insert_with(|| {
                 let id = catalog.ordered.len();
                 catalog.ordered.push(record);
                 id
@@ -306,7 +315,14 @@ impl<'a> RecordNames<'a> {
         {
             let record = self.ordered[id];
             if record.name.contains('(') {
-                for field in &record.fields {
+                // Array2 repeats the same type. Check it once to avoid
+                // exponential work on nested arrays before the layout limit.
+                let fields = if record.name.starts_with("Array2(") {
+                    &record.fields[..1]
+                } else {
+                    &record.fields[..]
+                };
+                for field in fields {
                     self.check_public_type(self.resolve(record.span.file, &field.ty)?, span)?;
                 }
                 return Ok(());
@@ -346,6 +362,7 @@ pub fn check(catalog: &RecordNames<'_>) -> Result<Vec<RecordLayout>, Diagnostic>
             }
             let kind = match &field.ty {
                 TypeRef::Builtin(ty @ (Type::Void | Type::FileStatus)) if record.is_enum => *ty,
+                TypeRef::Builtin(ty @ Type::FileStatus) if record.name.contains('(') => *ty,
                 TypeRef::Builtin(ty)
                     if matches!(
                         ty,

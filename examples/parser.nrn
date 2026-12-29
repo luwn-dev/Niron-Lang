@@ -1,0 +1,18 @@
+# niron run examples/parser.nrn --args "20 + 11 * 2"
+import "expressions.nrn" as expressions
+
+fn main
+    if argc() != 1
+        print("expected one expression")
+        return
+    let source = arg(0)
+    var tree = int_list()
+    match expressions.parse(source, tree)
+        Err(offset)
+            print("error")
+            print(offset)
+        Ok(count)
+            for i from 0 to count
+                let pos = 3 * i
+                print(text_slice(source, list_get(tree, pos), list_get(tree, pos + 1)))
+                print(list_get(tree, pos + 2))

@@ -108,6 +108,7 @@ pub struct Import {
     pub alias_span: Span,
 }
 
+#[derive(Clone)]
 pub enum TypeRef {
     Builtin(Type),
     Named(String, Span),

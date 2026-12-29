@@ -1,0 +1,121 @@
+# A node is a source byte range followed by its number of children.
+# Postorder places every child before its parent. Call nodes include the callee.
+import "scanner.nrn" as scanner
+
+fn kind(tokens view IntList, pos Int) returns Int
+    if pos >= len(tokens)
+        return 0
+    return list_get(tokens, pos)
+
+fn spelling(source Text, tokens view IntList, pos Int) returns Text
+    if pos >= len(tokens)
+        return ""
+    return text_slice(source, list_get(tokens, pos + 1), list_get(tokens, pos + 2))
+
+fn precedence(op Text) returns Int
+    if op == "=="
+        return 1
+    if op == "!="
+        return 1
+    if op == "<"
+        return 2
+    if op == ">"
+        return 2
+    if op == "<="
+        return 2
+    if op == ">="
+        return 2
+    if op == "+"
+        return 3
+    if op == "-"
+        return 3
+    if op == "*"
+        return 4
+    if op == "/"
+        return 4
+    if op == "%"
+        return 4
+    return 0
+
+fn node(tree borrow IntList, tokens view IntList, pos Int, children Int)
+    list_push(tree, list_get(tokens, pos + 1))
+    list_push(tree, list_get(tokens, pos + 2))
+    list_push(tree, children)
+
+# A negative cursor encodes a failure at token index -cursor - 1.
+fn expression(source Text, tokens view IntList, tree borrow IntList, start Int, minimum Int, depth Int) returns Int
+    if depth >= 64
+        return -start - 1
+    let token = spelling(source, tokens, start)
+    var pos = start + 3
+    if token == "("
+        pos = expression(source, tokens, tree, pos, 1, depth + 1)
+        if pos < 0
+            return pos
+        if spelling(source, tokens, pos) != ")"
+            return -pos - 1
+        pos = pos + 3
+    else
+        if token == "-"
+            pos = expression(source, tokens, tree, pos, 5, depth + 1)
+            if pos < 0
+                return pos
+            node(tree, tokens, start, 1)
+        else
+            let tag = kind(tokens, start)
+            if tag == 0
+                return -start - 1
+            if tag > 4
+                return -start - 1
+            node(tree, tokens, start, 0)
+            if tag == 1
+                while spelling(source, tokens, pos) == "."
+                    if kind(tokens, pos + 3) != 1
+                        return -(pos + 3) - 1
+                    node(tree, tokens, pos + 3, 0)
+                    node(tree, tokens, pos, 2)
+                    pos = pos + 6
+                if spelling(source, tokens, pos) == "("
+                    let call = pos
+                    pos = pos + 3
+                    var count = 1
+                    if spelling(source, tokens, pos) != ")"
+                        while true
+                            pos = expression(source, tokens, tree, pos, 1, depth + 1)
+                            if pos < 0
+                                return pos
+                            count = count + 1
+                            if spelling(source, tokens, pos) != ","
+                                break
+                            pos = pos + 3
+                    if spelling(source, tokens, pos) != ")"
+                        return -pos - 1
+                    node(tree, tokens, call, count)
+                    pos = pos + 3
+    while kind(tokens, pos) == 5
+        let level = precedence(spelling(source, tokens, pos))
+        if level < minimum
+            break
+        let operator = pos
+        pos = expression(source, tokens, tree, pos + 3, level + 1, depth + 1)
+        if pos < 0
+            return pos
+        node(tree, tokens, operator, 2)
+    return pos
+
+# Return the first unexpected byte offset. Discard partial nodes on failure.
+pub fn parse(source Text, tree borrow IntList) returns Result(Int, Int)
+    var bytes = utf8_encode(source)
+    var tokens = int_list()
+    scanner.scan(bytes, tokens)
+    let before = len(tree)
+    var pos = expression(source, tokens, tree, 0, 1, 0)
+    if pos == len(tokens)
+        return Result(Int, Int).Ok((len(tree) - before) / 3)
+    while len(tree) > before
+        let discarded = list_pop(tree)
+    if pos < 0
+        pos = -pos - 1
+    if pos >= len(tokens)
+        return Result(Int, Int).Err(text_bytes(source))
+    return Result(Int, Int).Err(list_get(tokens, pos + 1))

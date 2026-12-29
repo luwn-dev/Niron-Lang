@@ -96,11 +96,12 @@ fn main
     compare(work, root / "examples/records.nrn", (0, b"40\n44\n2.5\ntrue\n"))
     compare(work, root / "examples/field-borrows.nrn", (0, b"11\n22\n33\n2\n"))
     module = root / "examples/interop/export.nrn"
-    for mode, name in (("header", "api.h"), ("library", "api.c")):
+    for mode, name in (("header", "api.h"), ("imports", "imports.h"), ("library", "api.c")):
         data = subprocess.check_output([compiler, "emit", mode, module])
         (work / name).write_bytes(data)
     host = work / "host.c"
     host.write_text('''#include "api.h"
+#include "imports.h"
 int64_t from_host(int64_t x) { return x + 1; }
 int main(void) {
     return niron_api_scale(20, 2.0) != 42.0 || niron_api_add(20, 22) != 42;
@@ -110,6 +111,27 @@ int main(void) {
     subprocess.run([*cc, "-std=c11", "-DNIRON_LIBRARY", "-O2", host, work / "api.c",
                     root / "runtime/console.c", "-o", probe, *libs], check=True)
     subprocess.run([probe], check=True)
+    # A C implementation with a mismatched return type must fail before linking.
+    host.write_text('#include "imports.h"\ndouble from_host(int64_t x) { return x; }\n',
+                    encoding="utf-8")
+    mismatch = subprocess.run([*cc, "-std=c11", "-c", host, "-o", work / "bad.o"],
+                              capture_output=True)
+    if mismatch.returncode == 0 or b"from_host" not in mismatch.stderr:
+        raise ValueError(("foreign signature mismatch not diagnosed", mismatch))
+    src.write_text("extern fn zeta(x Float64, y Int) returns Float64\nextern fn alpha\n",
+                   encoding="utf-8")
+    imports = subprocess.check_output([compiler, "emit", "imports", src])
+    if imports.index(b"void alpha(void);") >= imports.index(b"double zeta(double, int64_t);"):
+        raise ValueError("unsorted imports")
+    src.write_text("extern fn alpha\nextern fn zeta(x Float64, y Int) returns Float64\n",
+                   encoding="utf-8")
+    if imports != subprocess.check_output([compiler, "emit", "imports", src]):
+        raise ValueError("imports depend on declaration order")
+    for reserved in ("int64_t", "switch", "class", "user__id", "_reserved"):
+        src.write_text(f"extern fn alpha\nextern fn {reserved}\n", encoding="utf-8")
+        status, out, err = observe(compiler, "emit", "imports", src)
+        if status != 2 or out or b"cannot declare" not in err:
+            raise ValueError((reserved, status, out, err))
     for ty in ("Text", "Buffer", "Bool"):
         src.write_text(f"pub fn bad(x {ty})\n    return\n", encoding="utf-8")
         for mode in ("library", "header"):

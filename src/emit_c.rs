@@ -3,7 +3,7 @@
 mod exports;
 mod records;
 
-pub use exports::exports;
+pub use exports::{exports, imports};
 
 use crate::hir::{
     Block, Expr, Expression, FileOperation, Function, FunctionBody, LengthKind, ListOperation,

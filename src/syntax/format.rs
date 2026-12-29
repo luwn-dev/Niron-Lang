@@ -73,6 +73,7 @@ fn format_line(raw: &str, line: &Line, output: &mut String, style: AliasStyle) {
 fn needs_space(previous: &Kind, current: &Kind) -> bool {
     match (previous, current) {
         (Kind::Open | Kind::Dot, _) | (_, Kind::Close | Kind::Comma | Kind::Dot) => false,
+        (Kind::Close, Kind::Open) => false,
         (Kind::Word(word), Kind::Open) => reserved(word),
         _ => true,
     }

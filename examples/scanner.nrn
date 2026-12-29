@@ -1,0 +1,139 @@
+# This scanner assumes UTF-8 input. It leaves values and indentation to later passes.
+
+fn contains_byte(chars Text, c Int) returns Bool
+    for i from 0 to text_bytes(chars)
+        if text_byte(chars, i) == c
+            return true
+    return false
+
+fn digit(c Int) returns Bool
+    if c < 48
+        return false
+    return c <= 57
+
+fn word_start(c Int) returns Bool
+    if c == 95
+        return true
+    if c < 65
+        return false
+    if c <= 90
+        return true
+    if c < 97
+        return false
+    return c <= 122
+
+fn peek(bytes view Buffer, limit Int, i Int) returns Int
+    if i >= limit
+        return -1
+    return buffer_get(bytes, i)
+
+fn digits_end(bytes view Buffer, limit Int, start Int) returns Int
+    var i = start
+    while digit(peek(bytes, limit, i))
+        i = i + 1
+    return i
+
+# Return -1 for a bad escape or missing closing quote.
+fn string_end(bytes view Buffer, limit Int, start Int) returns Int
+    var i = start + 1
+    while i < limit
+        let c = buffer_get(bytes, i)
+        if c == 34
+            return i + 1
+        if contains_byte("\r\n", c)
+            return -1
+        if c == 92
+            i = i + 1
+            if contains_byte("nrt0\"\\", peek(bytes, limit, i)) == false
+                return -1
+        i = i + 1
+    return -1
+
+# Triples use the same token classes 1..7 as the NiCE records.
+fn emit(tokens borrow IntList, kind Int, start Int, end Int)
+    list_push(tokens, kind)
+    list_push(tokens, start)
+    list_push(tokens, end)
+
+pub fn label(kind Int) returns Text
+    if kind == 1
+        return "word"
+    if kind == 2
+        return "integer"
+    if kind == 3
+        return "float"
+    if kind == 4
+        return "text"
+    if kind == 5
+        return "operator"
+    if kind == 6
+        return "assign"
+    if kind == 7
+        return "punctuation"
+    if kind == 8
+        return "invalid_text"
+    if kind == 9
+        return "unexpected_byte"
+    return "unknown"
+
+pub fn scan(bytes view Buffer, tokens borrow IntList)
+    let limit = len(bytes)
+    var i = 0
+    if limit >= 3
+        if buffer_get(bytes, 0) == 239
+            if buffer_get(bytes, 1) == 187
+                if buffer_get(bytes, 2) == 191
+                    i = 3
+    while i < limit
+        let start = i
+        let c = buffer_get(bytes, i)
+        i = i + 1
+        if contains_byte(" \r\n", c)
+            continue
+        if c == 35
+            while i < limit
+                if buffer_get(bytes, i) == 10
+                    break
+                i = i + 1
+            continue
+        if word_start(c)
+            while i < limit
+                let ch = buffer_get(bytes, i)
+                if word_start(ch) == false
+                    if digit(ch) == false
+                        break
+                i = i + 1
+            emit(tokens, 1, start, i)
+            continue
+        if digit(c)
+            i = digits_end(bytes, limit, i)
+            if peek(bytes, limit, i) == 46
+                if digit(peek(bytes, limit, i + 1))
+                    i = digits_end(bytes, limit, i + 1)
+                    emit(tokens, 3, start, i)
+                    continue
+            emit(tokens, 2, start, i)
+            continue
+        if c == 34
+            i = string_end(bytes, limit, start)
+            if i < 0
+                emit(tokens, 8, start, start + 1)
+                return
+            emit(tokens, 4, start, i)
+            continue
+        if contains_byte("(),.", c)
+            emit(tokens, 7, start, i)
+            continue
+        if contains_byte("=!<>", c)
+            if peek(bytes, limit, i) == 61
+                i = i + 1
+                emit(tokens, 5, start, i)
+                continue
+        if c == 61
+            emit(tokens, 6, start, i)
+            continue
+        if contains_byte("+-*/%<>", c)
+            emit(tokens, 5, start, i)
+            continue
+        emit(tokens, 9, start, i)
+        return
