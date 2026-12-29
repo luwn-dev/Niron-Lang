@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use super::{Field, Record, Type, TypeRef};
+use super::{Field, Record, TypeRef};
 use crate::diagnostic::Span;
 
 #[derive(Default)]

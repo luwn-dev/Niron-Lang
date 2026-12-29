@@ -43,8 +43,6 @@ jobs:
           Expand-Archive $archive -DestinationPath $env:RUNNER_TEMP
           Join-Path $env:RUNNER_TEMP $version | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - run: cargo fmt --check
-        id: formatting
-        continue-on-error: true
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - name: Build and run the Niron scanner without Cranelift
@@ -70,9 +68,6 @@ jobs:
       - name: Compare expression trees with compiled programs
         if: runner.os == 'Linux'
         run: python3 scripts/check-parser.py target/debug/niron
-      - name: Require clean Rust formatting
-        if: steps.formatting.outcome != 'success'
-        run: exit 1
       - name: Fetch pinned Niron-NiCE sources
         if: runner.os == 'Linux'
         uses: actions/checkout@v4
