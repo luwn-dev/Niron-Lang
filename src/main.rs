@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use diagnostic::Diagnostic;
+use hir::HandleOp;
 use syntax::AliasStyle;
 use target::{Optimization, Target};
 
@@ -35,7 +36,7 @@ const USAGE: &str = "Usage:
   niron format <file.niron|file.nrn> [--check] [--style preserve|full|short]
   build, run, test: [--backend cranelift|c] (C preview requires cc on Linux or Zig on Windows)
   Short commands: c (check), b (build), r (run), t (test), fmt (format)
-  niron help [utf8_encode|utf8_decode|utf8_error|tokens|emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
+  niron help [view|Option|Result|FileHandle|file_handle|file_open_read|file_open_write|file_read_chunk|file_write_chunk|file_close|utf8_encode|utf8_decode|utf8_error|tokens|emit|buffer_slice|list_slice|argc|arg|buffer_get|buffer_set|text_byte|text_slice|nice|aliases|push|pop|enum|match|return|bark|struct|function|fn|print|prnt|variable|var|public|pub|Integer|Int|Boolean|Bool|Text|Buffer|buffer|move|borrow|FileStatus|file_read|file_write|IntList|Float64|to_float64|to_integer|to_int|length|len|text_bytes|test|assert|for|break|continue]
 ";
 
 enum Action {
@@ -741,7 +742,7 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                     "niron tokens file.nrn prints JSON with zero-based UTF-8 byte ranges. --nice-records writes binary byte/rank pairs instead."
                 ),
                 Some("emit") => println!(
-                    "niron emit c main.nrn > main.c emits C for scalars, text, collections and files. Use emit header and emit library for public scalar APIs. Compile libraries with runtime/console.c and -DNIRON_LIBRARY."
+                    "niron emit c main.nrn > main.c emits C for scalars, text, collections, records, enums, match and files. Use emit header and emit library for public scalar APIs. Compile libraries with runtime/console.c and -DNIRON_LIBRARY."
                 ),
                 Some("buffer_slice" | "list_slice") => println!(
                     "buffer_slice(bytes, start, end) and list_slice(items, start, end) copy a checked range into a new owner. End is exclusive."
@@ -754,6 +755,15 @@ fn cli(mut arguments: impl Iterator<Item = OsString>) -> Result<u8, String> {
                 ),
                 Some("nice") => println!(
                     "niron nice pack|unpack|verify uses niron-nice on PATH or NIRON_NICE. Pack reads byte pairs (value, rank 0..20). Use binary stdin/stdout."
+                ),
+                Some("Option" | "Result") => println!(
+                    "Use Option(Int).Some(42) or Option(Int).None for missing data. Use Result(Int, Text).Ok(42) or Result(Int, Text).Err(\"failed\") for errors. Match all cases. Payloads must be copyable."
+                ),
+                Some("view") => println!(
+                    "A parameter 'data view Buffer' or 'items view IntList' shares read access for one call. Pass the owner directly. Overlapping writes and escaping views are rejected."
+                ),
+                Some(key) if key == "FileHandle" || HandleOp::resolve(key).is_some() => println!(
+                    "var f = file_handle(). Check FileStatus from file_open_read(f, path) or file_open_write(f, path), file_read_chunk(f, bytes, limit), file_write_chunk(f, bytes) and file_close(f). Reads append. Success with no new bytes means EOF."
                 ),
                 Some("enum" | "match") => {
                     println!("enum Choice declares indented variants such as Some(Int) and None.");

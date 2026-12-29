@@ -43,8 +43,6 @@ jobs:
           Expand-Archive $archive -DestinationPath $env:RUNNER_TEMP
           Join-Path $env:RUNNER_TEMP $version | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - run: cargo fmt --check
-        id: formatting
-        continue-on-error: true
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - name: Build and run the Niron scanner without Cranelift
@@ -66,9 +64,6 @@ jobs:
       - name: Check the Niron lexer on source files
         if: runner.os == 'Linux'
         run: python3 scripts/check-lexer.py target/debug/niron
-      - name: Require clean Rust formatting
-        if: steps.formatting.outcome != 'success'
-        run: exit 1
       - name: Fetch pinned Niron-NiCE sources
         if: runner.os == 'Linux'
         uses: actions/checkout@v4
@@ -340,6 +335,8 @@ jobs:
                   "examples/interop/niron_demo_bridge.lib", "toolchain/rust-lld.exe",
                   "toolchain/console.obj", "toolchain/kernel32.lib", "toolchain/shell32.lib", "examples/lexer.nrn",
                   "toolchain/ucrtbase.lib", "docs/language-core-plan.md",
+                  "examples/results.nrn", "examples/stream.nrn", "examples/interop/export.nrn",
+                  "std/int_map.nrn", "std/byte_arena.nrn", "std/tests.nrn",
                   "LICENSE", "LICENSING.md", "COPYRIGHT", "NOTICE", "THIRD-PARTY.md",
                   "README.ru.md", "CONTRIBUTING.ru.md", "docs/language-core-plan.en.md", "docs/design-growth.en.md",
                   "runtime/LICENSE", "examples/LICENSE", "docs/LICENSE",

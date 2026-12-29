@@ -1,6 +1,6 @@
 # Niron source modules
 
-Run `niron test std/tests.nrn` from the repository root or the extracted SDK. Use the Cranelift backend for these modules. The scalar C backend lacks collections and records. Imports resolve relative to the importing file. For a program next to the `std` directory use the following paths.
+Run `niron test std/tests.nrn` from the repository root or the extracted SDK. Both the default build and the C-only build support these modules. Imports resolve relative to the importing file. For a program next to the `std` directory use the following paths.
 
 ```text
 import "std/int_map.nrn" as dict
@@ -34,7 +34,7 @@ Use `create()` to obtain an empty map. Keys and values span the full signed Int 
 
 ## Проверка и ограничения
 
-Запустите `niron test std/tests.nrn` из корня проекта или распакованного SDK. Пути импорта отсчитываются от файла программы. Для модулей нужен Cranelift.
+Запустите `niron test std/tests.nrn` из корня проекта или распакованного SDK. Пути импорта отсчитываются от файла программы. Модули работают и в сборке без Cranelift.
 
 Словарь хранит отсортированные пары целых чисел. Поиск и замена занимают логарифмическое время, вставка и удаление могут потребовать сдвига всех элементов. Не меняйте поле `pairs` напрямую. Ошибка `InvalidStorage` выявляет нечётную длину, порядок ключей после ручных изменений не проверяется.
 

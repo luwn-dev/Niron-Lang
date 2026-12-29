@@ -21,7 +21,9 @@ Construct a value with `Reply.Found("hello")` or `Reply.Missing`. Each variant c
 
 A match statement evaluates its input once. List every variant exactly once in any order. An arm takes an immutable local binding when the variant carries a value. The binding ends with the arm. There is no fallthrough. Only arms that reach the next statement affect which owners can still be used. Returning from every arm satisfies the function return check. E122 covers invalid variants, missing or duplicate arms and direct payload access. FileStatus accepts the same syntax with ok, not_found, permission_denied, invalid_path and io_error.
 
-Payloads can be scalars, FileStatus, Text, or copyable structs and enums. The compiler rejects recursive inline types and direct or nested unique owners such as Buffer and IntList. Move-aware patterns, generic Result and Option and match expressions remain future work.
+Payloads can be scalars, FileStatus, Text, or copyable structs and enums. The compiler rejects recursive inline types and direct or nested unique owners such as Buffer, IntList and FileHandle. Move-aware patterns and match expressions remain future work.
+
+Built-in `Option(T)` and `Result(T, E)` follow the same rules. Use `Option(Int).None` for a missing value and `Option(Int).Some(42)` for a present value. Match `Result(Int, Text)` using `Ok(value)` and `Err(message)`. See [nested example](../examples/results.nrn).
 
 The ABI inventory marks these internal layouts with `is_enum: true` in records. The eight-byte tag at offset zero uses declaration order starting at zero. Each variant has a separate slot described by fields. Unit variants have size zero. Inactive slots are zeroed, and retaining or releasing an inactive Text handle does nothing. This representation trades space for straightforward cleanup and is private to the compiler. Passing aggregates to C remains unsupported.
 

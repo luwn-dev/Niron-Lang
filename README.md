@@ -15,15 +15,25 @@
 <p align="center"><a href="#windows-x64-installation">Get started</a> · <a href="#language">Language</a> · <a href="#roadmap">Roadmap</a></p>
 <p align="center"><a href="https://luwn-dev.github.io/Niron-Lang/">Website</a> · <a href="docs/language-core-plan.en.md">Specification</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/luwn-dev/Niron-Lang/issues">Issues</a></p>
 
-**Release notes** [v0.2.6](docs/releases/0.2.6.md)
+**Release notes** [v0.3.0](docs/releases/0.3.0.md)
 
-**Development · main 0.2.6** · The [latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) is 0.2.4. Build main from source for the new features.
+**Development · main 0.3.0** · The [latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) is 0.2.4. Build main from source for the new features.
 
-Use `buffer_slice` and `list_slice` for independent copies. Try `niron run examples/scalars.nrn --backend c`. [C preview support and limitations](docs/releases/0.2.6.md#english).
+**Try 0.3.0 from the repository root**
+
+```sh
+niron run examples/stream.nrn --args examples/lexer.nrn
+niron run examples/results.nrn --backend c
+niron test std/tests.nrn
+```
+
+The [stream reader](examples/stream.nrn) counts bytes in chunks of 4,096. The [typed lookup](examples/results.nrn) distinguishes failure, absence and a value using `Result(Option(Int), Text)`. The [source modules](std/README.md) include a sorted integer map and a byte arena. Both compiler profiles support these examples.
+
+**0.2.6 development checkpoint** · Use `buffer_slice` and `list_slice` for independent copies. Try `niron run examples/scalars.nrn --backend c`. [C preview support and limitations](docs/releases/0.2.6.md#english).
 
 Build without Cranelift using `cargo build --locked --no-default-features --target-dir target/c-only`. Type checking and formatting cover the full language. Executable generation is limited to the C subset. This compiler build still needs Rust. CI covers the [UTF-8 reader](examples/read-text.nrn) and [token export](docs/choices.en.md#token-records).
 
-**New in 0.2.5** · `buffer_get`, `buffer_set`, `text_byte`, `text_slice`, program arguments, [wildcard match and NiCE commands](docs/choices.en.md#nice).
+**0.2.5 development checkpoint** · `buffer_get`, `buffer_set`, `text_byte`, `text_slice`, program arguments, [wildcard match and NiCE commands](docs/choices.en.md#nice).
 
 Try the [lexer prototype written in Niron](examples/lexer.nrn) from the repository root with `niron run examples/lexer.nrn --args examples/choices.nrn`. `argc()` excludes the executable path and `arg(0)` returns the first argument.
 
@@ -32,7 +42,7 @@ Try the [lexer prototype written in Niron](examples/lexer.nrn) from the reposito
 > [!NOTE]
 > Niron is an early prototype, not a stable language specification. See [the latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) for the current downloadable version. Planned features are distinguished from implemented behavior.
 
-Niron is a general-purpose programming language developed by **LuwnFM**. The Rust compiler checks source code, Cranelift generates native object code, and a linker produces console executables. Niron aims to make code readable for humans and easy to check after changes by humans or automated coding tools. Its behavior-first experiment begins with comparison of named native test observations. Windows 10 x64 is the first target; Linux x64 is also supported and tested. The portable Windows compiler needs no separately installed Rust, Zig, Visual Studio Build Tools or Windows SDK.
+Niron is a general-purpose programming language developed by **LuwnFM**. The Rust compiler checks source code and generates object code through Cranelift by default. An experimental backend emits C11 for a host C compiler. A linker produces console executables. Niron aims to make code readable for humans and easy to check after changes by humans or automated coding tools. Its behavior-first experiment begins with comparison of named native test observations. Windows 10 x64 is the first target; Linux x64 is also supported and tested. The portable Windows compiler needs no separately installed Rust, Zig, Visual Studio Build Tools or Windows SDK.
 
 ```text
 function add(a Integer, b Integer) returns Integer
@@ -64,9 +74,9 @@ fn main
 
 | Area | Implemented |
 | --- | --- |
-| Compiler | Rust 1.93.0, Cranelift 0.128.3, native PE/EXE on Windows x64 and ELF on Linux x64; Zig-based cross-compilation to Windows from Linux |
-| Language | Functions, modules, Integer, Float64, Boolean, UTF-8 Text, owned Buffer and IntList, control flow and checked integer arithmetic |
-| CLI | check, check --json, build, run, launch, direct source path, format, format --check, test, test --json, test --against, help |
+| Compiler | Rust 1.93.0, Cranelift 0.128.3 by default, optional C11 backend, native PE/EXE on Windows x64 and ELF on Linux x64; Zig-based cross-compilation to Windows from Linux |
+| Language | Functions, modules, Integer, Float64, Boolean, UTF-8 Text, owned Buffer, IntList and FileHandle, structs, enums, match, Option and Result, control flow and checked integer arithmetic |
+| CLI | check, check --json, build, run, launch, direct source path, format, format --check, test, test --json, test --against, abi, tokens, emit c/header/library, help |
 | Tests | Native execution, negative diagnostics, formatting, portable package and file association checks in CI |
 
 ## Windows x64 installation
@@ -259,6 +269,7 @@ flowchart TD
     S[Source] --> P[syntax.rs: lexer, parser, AST]
     P --> H[semantics.rs: names, types, typed tree]
     H --> C[codegen.rs: Cranelift IR, COFF or ELF]
+    H --> E[emit_c.rs] --> CC[C11 compiler] --> L
     C --> L[Linker]
     R[runtime/console.c] --> L --> X[Native EXE or ELF]
 ```
@@ -274,7 +285,7 @@ cargo test --locked
 
 ### Core implementation
 
-The frontend is separated into AST, lexer, parser and formatter modules. The typed HIR is independent of semantic checking and code generation; local slots retain source types. The backend uses one-byte Boolean values in Niron calls and locals, signed 64-bit Integer values, and native pointers for Text and Buffer. The external C ABI supports signed 64-bit integers and binary64 floating-point numbers. File modules, scoped collection ownership and reference-counted Text are available as a development preview. Exclusive call-scoped borrowing is available for Buffer and IntList; shared references, generics and async remain planned. See [growth criteria](docs/design-growth.en.md).
+The frontend is separated into AST, lexer, parser and formatter modules. The typed HIR is independent of semantic checking and code generation; local slots retain source types. Cranelift uses one-byte Boolean values in Niron calls and locals, signed 64-bit Integer values, and native pointers for Text and Buffer. The external C ABI supports signed 64-bit integers and binary64 floating-point numbers. File modules, scoped collection ownership and reference-counted Text are available as a development preview. Call-scoped `view` permits multiple readers of a Buffer or IntList. Exclusive `borrow` permits mutation. Overlapping reads and writes are rejected. Persistent references, user-defined generics and async remain planned. See [growth criteria](docs/design-growth.en.md).
 
 
 ### Multiple source files (development preview)
@@ -318,6 +329,10 @@ fn main
 The parameter declaration specifies borrowing; a named argument is borrowed automatically, or may still be written as `borrow bytes`. Ownership transfer still requires `move`. Borrowed parameters do not take ownership. They cannot be moved, stored as owners or returned as references. Another argument cannot access the same exclusively borrowed collection. Nested reborrowing is allowed. [Current rules](docs/core-0.2.3.en.md#borrowing-and-loops).
 
 ### Files and typed status
+
+In main, `file_handle()` creates a closed, move-only `FileHandle`. Use `file_open_read(f, path)` or `file_open_write(f, path)`, then `file_read_chunk(f, bytes, limit)` or `file_write_chunk(f, bytes)`. Opening for writing truncates an existing file. Open, read, write and close operations return `FileStatus`. A successful read appends up to a positive byte limit. Zero bytes appended on success means EOF. Check `file_close(f)` to catch delayed write errors. The owner also closes an open stream on scope exit.
+
+The built-in `Option(T)` and `Result(T, E)` support nested copyable payloads. Match `Some(value)` and `None`, or `Ok(value)` and `Err(error)`. Unique owners cannot be payloads yet.
 
 `file_read(path, bytes)` appends bytes to a named Buffer. `file_write(path, bytes)` creates or truncates the output and writes bytes in insertion order. Both use the buffer for the call and return `FileStatus`. Compare with `FileStatus.ok` or handle `not_found`, `permission_denied`, `invalid_path` and `io_error`. A failed read leaves the buffer unchanged. A write failure can leave partial output. Relative paths start at the running program's working directory. [Binary copy example](examples/files.nrn).
 
@@ -375,7 +390,7 @@ The [version plan and self-hosting criteria](docs/roadmap.en.md) complement the 
 | 0 Grammar/examples | Prototype works | Declarations, calls, blocks, control flow and aliases covered |
 | 1 First EXE | Portable package verified | Native output, Unicode, exit codes; clean Windows still open |
 | 2 Core/tooling | Preview | Named scenarios run with `niron test`. |
-| 3 Resources/files | Partial | File modules, buffer ownership, exclusive call-scoped borrowing and byte I/O with FileStatus work. General results and file handles remain planned. |
+| 3 Resources/files | Partial | File modules, buffer ownership, scoped views and borrows, FileStatus, streaming handles and typed results work. Extend resource cleanup checks and support more payload types. |
 | 4 Microphone/WAV | Planned | Five-second recording, level display, device and mock tests |
 | 5 Bot/behavior | Comparison preview | Named test observation comparison is available; commands, scheduling, mock clock and full Git-based check --against baseline remain planned |
 | 6 Platforms/C ABI | Partial | Same semantic/application tests on both OSes; ownership/error conventions |
@@ -461,7 +476,7 @@ HTML/CSS are useful for UI, not direct native calls. C++ and Rust require stable
 | Static library linkage | Supported; dedicated tests needed |
 | Python and Java process adapters | Working |
 | Direct CPython embedding, JVM/JNI, package/JAR imports | Not implemented |
-| Niron exports, DLL generation, wrapper generation | Not implemented |
+| Niron exports, DLL generation, wrapper generation | `niron emit library` emits C source with wrappers for public root functions. `niron emit header` declares their `niron_api_` symbols. Both support Int and Float64 parameters and results, plus void results. DLL packaging remains planned. |
 | Float64 C ABI | Implemented and tested |
 | FFI strings, arrays, structs, pointers, callbacks | Not implemented |
 | External memory ownership and typed errors | Not implemented |
@@ -507,15 +522,15 @@ Start with SQLite after the necessary types and ownership conventions. All exter
 | UTF-8 Text | Immutable dynamic text, concatenation and reference-counted cleanup |
 | Explicit multi-file compilation | Implemented with relative imports and aliases |
 | Modules/imports | Experimental relative file imports, aliases and public functions |
-| Ownership, borrow, automatic cleanup | Buffer and IntList moves, exclusive call-scoped borrowing and scoped cleanup; shared references planned |
-| Typed errors | FileStatus implemented; general Result/Option planned |
+| Ownership, borrow, automatic cleanup | Moves of Buffer, IntList, FileHandle and owning records, scoped cleanup, shared views and exclusive borrows |
+| Typed errors | FileStatus and built-in Result and Option |
 | Separate IR | Own typed HIR and Cranelift IR; independent MIR/optimization pipeline planned |
 | JSON diagnostics, formatter | Implemented |
 | Alias help and style | Eight implemented alias pairs; optional full/short style checks |
 | `niron test` | Implemented for named source tests |
 | `check --against` | Full Git-based workflow planned; local `test --against` preview implemented |
 | Mock external resources | Planned |
-| File IO/stdlib | Binary file read/write via Buffer and FileStatus; broader library planned |
+| File IO/stdlib | Whole-file and chunked I/O, UTF-8 conversion, integer map and byte arena. More modules planned |
 | Microphone/WAV, scheduled bot | Planned |
 | Benchmarks | Local build/run/size measurement script available |
 | Definition lookup, editor integration | Planned |
@@ -526,7 +541,7 @@ Original stages 0 and 1 are prototype-complete; 2, 3, 5 and 6 have partial imple
 
 ### 4. Compiler architecture
 
-Current limitations: file modules with explicit relative paths, Integer/Boolean/Float64, immutable Text, single-owner Buffer and IntList, FileStatus; no generic collections or shared/persistent references (exclusive call-scoped borrowing is available), first diagnostic only, Integer/Float64 external parameters and Integer/Float64/Void external results, minimal C runtime, process adapters return i64::MIN on failure (ambiguous sentinel). The current tests/cli.rs contains Rust integration tests, including direct launch, typed-local and multi-file regression tests; the portable diagnostic suite has separate checks. Do not confuse test functions with package checks.
+Current limitations: file modules with explicit relative paths, Integer/Boolean/Float64, immutable Text, single-owner Buffer, IntList and FileHandle, FileStatus, no user-defined generic collections or persistent references, first diagnostic only, Integer/Float64 external parameters and Integer/Float64/Void external results, minimal C runtime, process adapters return i64::MIN on failure (ambiguous sentinel). The current tests/cli.rs contains Rust integration tests, including direct launch, typed-local and multi-file regression tests; the portable diagnostic suite has separate checks. Do not confuse test functions with package checks.
 
 Proposed gradual separation (not a rewrite):
 
@@ -624,7 +639,7 @@ All 30 selected future checks are retained below. Checkboxes track tasks, not pa
 - [ ] Python and Java
 - [ ] C#/.NET
 - [ ] JavaScript/Node.js
-- [ ] Callbacks and exports
+- [ ] Callbacks and broader export types
 - [ ] Strings, structs and buffers
 
 **Memory and reliability**
@@ -661,7 +676,7 @@ See [Roadmap](#roadmap): 0.2 core; 0.3 resource safety; 0.4 interop; 0.5 practic
 
 Human-friendly (readable syntax), AI-friendly (precise semantics and machine-readable errors), interop-first (existing libraries), standalone (portable native distribution), behavior-first (check changes in observable behavior), native-first (measured performance). The distinctive opportunity is to make verification of changes, including AI-generated changes, as convenient as writing code.
 
-ABI tests must cover both directions, layout/alignment, call conventions, ownership, explicit errors instead of sentinels, load/version failures and exception containment. Test real libraries and synthetic fixtures. Preserve the implemented Text and collection resource contracts; define layout, allocation failure and cleanup before extending them to aggregate and generic types. Shared references remain planned.
+ABI tests must cover both directions, layout/alignment, call conventions, ownership, explicit errors instead of sentinels, load/version failures and exception containment. Test real libraries and synthetic fixtures. Preserve the implemented Text and collection resource contracts; define layout, allocation failure and cleanup before extending them to aggregate and generic types. Long-lived shared references remain planned.
 
 [Core plan](docs/language-core-plan.en.md) · [Growth policy](docs/design-growth.en.md) · [All original references](docs/references.en.md).
 

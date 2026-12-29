@@ -348,7 +348,7 @@ impl<'a> Checker<'a> {
                     return Err(Diagnostic::new(
                         "E119",
                         parameter.span,
-                        "only unique collections and records containing them can be borrowed",
+                        "only unique resources and records containing them can be borrowed",
                     ));
                 }
                 if parameter.mode == Mode::View {

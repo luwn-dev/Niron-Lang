@@ -10,4 +10,24 @@ extern fn sample_mix(a Int, b Float64) returns Float64
 
 The inventory describes declarations, not the contents of a linked object or shared library. Matching actual signatures, calling convention and ownership is the caller's responsibility. The niron_ prefix is reserved for internal external symbols (E110). `run --library` accepts object/archive/link inputs just as build does; dynamic libraries still must be discoverable by the OS loader. This is not a loader, sandbox, header parser or DLL exporter.
 
-The scalar record layout preview uses a backend-independent storage model. See [record layout](record-layout.en.md). Scalar internal values, construction, field reads and calls are available in development. Text leaves use internal reference-counted handles, not C pointers with an external ownership contract. Unique collection fields have internal whole-record ownership and cleanup. Field borrows use checked non-overlapping layout ranges. Next: partial moves, methods and tagged alternatives. Keep internal representation separate from the C boundary. Version the interface separately from package and storage formats. Test scalar and later aggregate cases against actual C fixtures and libraries.
+The scalar record layout preview uses a backend-independent storage model. See [record layout](record-layout.en.md). Scalar internal values, construction, field reads and calls are available in development. Text leaves use internal reference-counted handles, not C pointers with an external ownership contract. Unique collection fields have internal whole-record ownership and cleanup. Field borrows use checked non-overlapping layout ranges. Next: partial moves and methods. Keep internal representation separate from the C boundary. Version the interface separately from package and storage formats. Test scalar and later aggregate cases against actual C fixtures and libraries.
+
+
+## Calling Niron from C
+
+The generator exports public functions of the root module with the prefix `niron_api_`. Parameters and results may use Int and Float64. Functions may also return void. Unsupported signatures fail generation. Save the example as `host.c` and run the commands from the repository root on Linux.
+
+```c
+#include "api.h"
+int64_t from_host(int64_t x) { return x + 1; }
+int main(void) {
+    return niron_api_scale(20, 2.0) != 42.0 || niron_api_add(20, 22) != 42;
+}
+```
+
+```sh
+niron emit header examples/interop/export.nrn > api.h
+niron emit library examples/interop/export.nrn > api.c
+cc -std=c11 -DNIRON_LIBRARY host.c api.c runtime/console.c -o host
+./host
+```

@@ -10,9 +10,9 @@ The current compiler uses Rust, typed HIR, Cranelift, a C runtime and platform l
 
 In 0.2.5 the [lexer experiment](../examples/lexer.nrn) reads a file supplied on the command line. It is an initial exercise for the language. The production compiler still uses [the Rust lexer](../src/syntax/lexer.rs). Before replacing any part, compare token kinds, source ranges and diagnostics on valid and malformed files, including Unicode, indentation, comments, escapes and CRLF.
 
-The 0.2.6 development tree adds collection slices and [experimental C generation](releases/0.2.6.md#english) for Int and Bool. Wider type coverage, layout and resource tests and NironCC compatibility remain open.
+The [latest published release](https://github.com/luwn-dev/Niron-Lang/releases/latest) is 0.2.4. The [0.2.6 checkpoint](releases/0.2.6.md#english) added collection slices and initial C output. [Development version 0.3.0](releases/0.3.0.md) combines work from several milestones. The 0.2.5–0.2.9 entries below track work without requiring separate releases.
 
-The C-only profile has three direct Rust dependencies, serde, serde_json and tempfile. CI checks the dependency tree and compares emitted C against the full build. Both profiles share the type checker. The C backend supports text and collections. Build the Niron scanner without Cranelift and compare its output with the production lexer. Aggregates and match are next.
+In main, C11 generation covers text, collections, structs, enums, match and file handles. Cranelift and the C emitter consume the same typed HIR. The C-only profile has three direct Rust dependencies, serde, serde_json and tempfile. CI checks the dependency tree, compares emitted C across profiles and compares tokens from the Niron scanner with the reference lexer. Both profiles still use Rust to build the compiler. Full NironCC compatibility remains open.
 
 ## Milestones
 
@@ -20,10 +20,11 @@ Future numbers indicate sequencing. A release can combine features. Track unfini
 
 | Target | Work and evidence |
 |---|---|
-| 0.2.5–0.2.6 | Checked byte access, UTF-8 text slices, arguments and lexer prototype first. Follow with text operations, collection slices, arrays, richer file errors and handles. Exercise empty inputs, bounds, invalid UTF-8, nested owners and cleanup. Prototype concrete result and optional types before generalizing them. |
-| 0.2.7 | Generic collections, maps, arenas and reusable library modules. Check inference, specialization size, aliasing and allocation failure. Include generic Result and Option once their ownership rules work. |
-| 0.2.8–0.2.9 | Lower the typed HIR to shared operations as needed. Prototype C output with a host compiler, then test a documented subset with NironCC. Reject unsupported operations explicitly. |
-| 0.3.x | Typed errors, integer widths, explicit resource lifetimes, shared borrowing, interfaces, iteration and safe FFI boundaries. Test files, callbacks, imports and exports. Port the lexer, parser, symbol tables and type checks incrementally. |
+| 0.2.5–0.2.6 | Byte access, UTF-8 operations and slices, arguments, lexer prototype, collection slices and concrete error types work. Arrays and wider checks for empty input, bounds, invalid UTF-8 and nested cleanup remain open. |
+| 0.2.7 | The [integer map and byte arena](../std/README.md) and built-in Option and Result with copyable payloads are in 0.3.0. Generic collections and user-defined type parameters remain planned. Test inference, specialization size, aliasing and allocation failure. |
+| 0.2.8–0.2.9 | C output works with a host compiler. Lower HIR to shared operations as needed. Test a documented C subset with NironCC and reject unsupported operations explicitly. |
+| 0.3.0, main | Call-scoped views and borrows, [nested results](../examples/results.nrn), [streaming files](../examples/stream.nrn), scalar C ABI imports and exports. Verify failed opens, access modes, owner moves, cleanup and backend compatibility. |
+| 0.3.x | Expand integer widths and resource lifetime rules, add interfaces and iteration. Test FFI boundaries, callbacks, imports and exports. Port the lexer, parser, symbol tables and type checks incrementally. |
 | 0.4.x | First compiler subset that rebuilds itself via C. Pilot manifests and generated C, Zig and Rust bindings. Continue the interop studies for Python, Java, C++, C#, JavaScript and other [planned targets](../README.md#architecture-audit-and-development-plan). |
 | 0.5.x | Broaden self-hosting and the standard library. Test Go, Python and Java adapters, JSON, SQLite and networking. Record five seconds of audio, display the level and save WAV with real and simulated devices. Test a bot command and schedule with a replaceable clock. |
 | 0.6.x | Compare two source revisions with fixed files, time, external calls and observations. Distinguish changed tests from changed behavior. Evaluate a native x86-64 backend against the same corpus. |

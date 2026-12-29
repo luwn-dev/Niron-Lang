@@ -1,4 +1,6 @@
 """Validate the Niron static site without network access."""
+import html
+import re
 import json
 import sys
 import tomllib
@@ -64,6 +66,13 @@ for path in ROOT.rglob("*.html"):
 
 for name, lang, url in (("index.html", "en", BASE), ("ru/index.html", "ru", BASE + "ru/")):
     p = pages[(ROOT / name).resolve()]
+    page = (ROOT / name).read_text(encoding="utf-8")
+    demo = page.split('class="hero-code"', 1)[1]
+    source = (project / "examples/results.nrn").read_text(encoding="utf-8")
+    expected = source.split("\n", 1)[1].strip()
+    code = demo.split("<pre><code>", 1)[1].split("</code>", 1)[0]
+    assert html.unescape(re.sub(r"<[^>]*>", "", code)) == expected, name
+    assert "niron r results.nrn" in demo and "invalid index<br>missing<br>2" in demo, name
     for document in (f"releases/{version}.md", f"roadmap.{lang}.md"):
         assert (project / "docs" / document).is_file(), document
         assert f"https://github.com/luwn-dev/Niron-Lang/blob/main/docs/{document}" in p.refs, name
